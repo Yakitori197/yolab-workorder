@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from time import monotonic, sleep
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -443,3 +445,67 @@ def test_deny_quality(shop, name):
     action(denied, o, "complete", 403)
     send(b, "/inspections", sample(o, "NG"))
     action(denied, o, "return", 403, reason="polish")
+
+
+def wait_for_blocked_requests(c, count):
+    # Follow the blocking chain to this transaction, including advisory-lock waiters.
+    query = text("""
+        with recursive blocked(pid) as (
+          select pg_backend_pid()
+          union
+          select a.pid from pg_stat_activity a join blocked b
+            on b.pid = any(pg_blocking_pids(a.pid))
+          where a.datname=current_database()
+        ) select count(*)-1 from blocked
+    """)
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        c.execute(text("select pg_stat_clear_snapshot()"))
+        if c.scalar(query) == count:
+            return
+        sleep(0.02)
+    pytest.fail(f"Expected {count} blocked requests")
+
+
+def test_locked_version(shop, clean):
+    b, refs, ids = shop
+    o = action(b, create(b, refs), "assign", assignee_id=ids["jim"])
+    worker = person("jim")
+    lead = SimpleNamespace(tenant_id=clean, id=ids["lead"], role="supervisor")
+    with ThreadPoolExecutor(1) as pool:
+        with owner.begin() as c:
+            c.execute(
+                text("select id from work_orders where id=:id for update"),
+                {"id": o["id"]},
+            )
+            stale = pool.submit(action, worker, o, "start", 409)
+            wait_for_blocked_requests(c, 1)
+            factory.advance(
+                c,
+                lead,
+                o["id"],
+                factory.Command(
+                    action="cancel", version=o["version"], reason="withdrawn"
+                ),
+            )
+        stale.result()
+    detail = get(b, "/orders/" + o["id"])
+    assert detail["order"]["status"] == "cancelled"
+    assert [e["action"] for e in detail["events"]] == ["create", "assign", "cancel"]
+
+
+def test_locked_replay(shop):
+    b, refs, ids = shop
+    o = prepare(b, refs, ids["jim"])
+    token = send(b, "/keys/rotate")["token"]
+    body = stamp(sample(o))
+    with ThreadPoolExecutor(2) as pool:
+        with owner.begin() as c:
+            c.execute(
+                text("select id from work_orders where id=:id for update"),
+                {"id": o["id"]},
+            )
+            first, second = [pool.submit(aoi, token, body) for _ in range(2)]
+            wait_for_blocked_requests(c, 2)
+        assert first.result() == second.result()
+    assert len(get(b, "/orders/" + o["id"])["inspections"]) == 1
