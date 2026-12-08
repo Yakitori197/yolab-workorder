@@ -30,7 +30,7 @@ env.update(
     npm_config_cache=str(tools / "npm"),
 )
 node = Path("C:/Program Files/nodejs")
-env["PATH"] = str(node) + os.pathsep + env["PATH"]
+env["PATH"] = os.pathsep.join([str(root / ".venv/Scripts"), str(node), env["PATH"]])
 
 
 def run(*args, cwd=backend, settings=env):
@@ -41,7 +41,17 @@ def run(*args, cwd=backend, settings=env):
 def venv(path, lock):
     run(sys.executable, "-m", "venv", path)
     exe = path / "Scripts/python.exe"
-    run(exe, "-m", "pip", "install", "-q", "--require-hashes", "-r", lock)
+    run(
+        exe,
+        "-m",
+        "pip",
+        "install",
+        "-q",
+        "--no-compile",
+        "--require-hashes",
+        "-r",
+        lock,
+    )
     # Native SQLAlchemy extensions are unavailable under local application control.
     hashes = (backend / lock).read_text(encoding="utf8")
     match = re.search(r"^sqlalchemy==([\d.]+) ", hashes, re.MULTILINE)
@@ -83,6 +93,11 @@ def database():
 
 
 def main():
+    if sys.argv[1:] == ["--browser"]:
+        settings = database()
+        settings["PYTHONPATH"] = str(backend / "src")
+        run(node / "node.exe", "../frontend/e2e/identity.mjs", settings=settings)
+        return
     if sys.argv[1:] != ["--reset-test-db"]:
         raise SystemExit("Use --reset-test-db to clear yolab_workorder_test only")
     run(sys.executable, "scripts/check_shell.py", cwd=root)
