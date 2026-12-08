@@ -54,7 +54,7 @@ jobs:
           "$RUNNER_TEMP/smoke/bin/python" -m pip install --require-hashes -r requirements.lock
           "$RUNNER_TEMP/smoke/bin/python" -m pip install --no-deps dist/*.whl
           "$RUNNER_TEMP/smoke/bin/python" -m pip check
-          "$RUNNER_TEMP/smoke/bin/python" -c 'from yolab_workorder.api import ready; assert ready()["ready"]'
+          "$RUNNER_TEMP/smoke/bin/python" ../scripts/smoke_ready.py
   portable:
     strategy:
       matrix:

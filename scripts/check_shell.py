@@ -1,4 +1,5 @@
 """Check actual checkout bytes, including paths containing whitespace."""
+
 import os
 import subprocess
 from pathlib import Path
