@@ -184,3 +184,73 @@ section.factory {
 .factory .entry button {
   margin-top: 8px;
 }
+
+.center .guide,
+.center .metrics > div {
+  background: #eef5f1;
+  padding: 16px;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.center code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.center .metrics,
+.center .breakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.center .metrics strong {
+  display: block;
+  font-size: clamp(26px, 4vw, 40px);
+  color: #105845;
+}
+.center .breakdowns {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.center .breakdowns section {
+  padding: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+.center h2 {
+  font-size: 18px;
+}
+.center a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #0b5948;
+}
+.center .measure {
+  border-top: 1px solid #cedcd5;
+  padding: 10px 0;
+}
+.center .measure span {
+  float: right;
+}
+.center meter {
+  width: 100%;
+  height: 14px;
+  accent-color: #12604f;
+}
+.center input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .center .breakdowns {
+    grid-template-columns: 1fr;
+  }
+  .center .metrics {
+    gap: 6px;
+  }
+  .center .metrics > div {
+    padding: 10px;
+  }
+}

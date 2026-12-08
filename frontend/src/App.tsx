@@ -46,10 +46,13 @@ export default function App() {
     const response = await fetch("/api/v1/" + path, {
       method,
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type":
+          body instanceof File
+            ? "application/octet-stream"
+            : "application/json",
         "X-CSRF-Token": me?.csrf ?? "",
       },
-      body: JSON.stringify(body),
+      body: body instanceof File ? body : JSON.stringify(body),
     });
     if (!response.ok) throw new Error(String(response.status));
     return response.json();
@@ -68,6 +71,10 @@ export default function App() {
           floor && !changing
             ? ((
                 {
+                  "413": t(
+                    "檔案過大，匯入上限為 5 MiB。",
+                    "Upload limit is 5 MiB.",
+                  ),
                   "404": t("找不到可存取的資料。", "Record unavailable."),
                   "409": t(
                     "資料已變更、狀態不符或單號重複，請更新紀錄。",

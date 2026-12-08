@@ -240,8 +240,20 @@ it("rotates only after confirmation, clears the secret and pages through audit r
   expect(screen.getAllByText(/products \/ edit/)).toHaveLength(100);
 });
 it("identifies the affected account separately from the actor", async () => {
-  await start([db, [{ id: 1, actor_login: "chief", entity: "users", at: now,
-    action: "insert", target_login: "operator07", target: "user-id" }]]);
+  await start([
+    db,
+    [
+      {
+        id: 1,
+        actor_login: "chief",
+        entity: "users",
+        at: now,
+        action: "insert",
+        target_login: "operator07",
+        target: "user-id",
+      },
+    ],
+  ]);
   await click("稽核");
   expect(screen.getByText("operator07 · user-id")).toBeTruthy();
 });
@@ -252,4 +264,114 @@ it("retries a failed load and hides actions for operators", async () => {
   await click(/W-1/);
   expect(screen.queryByText("取消工單")).toBeNull();
   expect(screen.getByText("送檢")).toBeTruthy();
+});
+
+const dated = { ...db, today: "2026-12-08", page: 1, more: true };
+const readyJob = { id: "batch", state: "ready" };
+it("validates files, exposes issues and requires explicit confirmation", async () => {
+  const fetch = await start([
+    db,
+    dated,
+    { id: "bad", state: "queued" },
+    {
+      ...readyJob,
+      result: {
+        issues: [{ code: "CSV_INVALID_ENCODING", row: 1, column: "" }],
+      },
+    },
+    {
+      ...readyJob,
+      result: { count: 1, issues: [], preview: [{ code: "001", name: "軸" }] },
+    },
+    {},
+  ]);
+  await click("匯入中心");
+  fill("匯入類別", "orders");
+  expect(screen.getByText(/order_no,product/)).toBeTruthy();
+  fill("匯入類別", "products");
+  const input = screen.getByLabelText(/檔案/) as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { files: [new File(["code,name"], "sample.csv")] },
+  });
+  fireEvent.submit(input.form!);
+  await idle();
+  await click(/更新進度/);
+  expect(screen.getByText(/CSV_INVALID_ENCODING/)).toBeTruthy();
+  expect(screen.queryByText("確認匯入")).toBeNull();
+  fireEvent.submit(input.form!);
+  await idle();
+  expect(screen.getByText("001 · 軸")).toBeTruthy();
+  await click("確認匯入");
+  expect(screen.getByText("已完成匯入")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/jobs/batch/confirm",
+    expect.objectContaining({ method: "POST" }),
+  );
+});
+it("reads a snapshot, downloads the same result and opens its order", async () => {
+  const group = [
+    { label: "AB", ng: 1, samples: 2, yield_pct: 50, defect_pct: 50 },
+  ];
+  const snapshot = {
+    summary: [
+      {
+        start: "2026-12-01",
+        end: "2026-12-08",
+        zone: "Asia/Taipei",
+        as_of: now,
+        yield_pct: 50,
+        on_time_pct: null,
+        passed: 1,
+        samples: 2,
+        on_time: 0,
+        eligible: 0,
+      },
+    ],
+    trend: group,
+    stations: group,
+    products: [],
+    details: [
+      {
+        order_no: "W-1",
+        order_id: "oid",
+        status: "cancelled",
+        result: "NG",
+        round: 1,
+      },
+    ],
+  };
+  const fetch = await start([
+    db,
+    dated,
+    { ...readyJob, result: snapshot },
+    detail("cancelled"),
+  ]);
+  await click("品質報表");
+  await click("產生報表");
+  expect(screen.getAllByText("50.00%")).toHaveLength(3);
+  expect(screen.getAllByText("無資料")).toHaveLength(2);
+  expect(screen.getAllByRole("link").at(-1)?.getAttribute("href")).toBe(
+    "/api/v1/jobs/batch/csv/details",
+  );
+  await click(/W-1/);
+  expect(fetch).toHaveBeenCalledWith("/api/v1/orders/oid", expect.anything());
+});
+it("requests server pages with date, station and status filters", async () => {
+  const fetch = await start([
+    dated,
+    dated,
+    { ...dated, page: 2, more: false },
+    dated,
+  ]);
+  fill("篩選工站", "x");
+  fill("交期起日", "2026-12-01");
+  fill("交期迄日", "2026-12-31");
+  fill("工單狀態", "pending");
+  await click("查詢全部頁面");
+  await click("下一頁");
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/factory?page=2&q=&status=pending&station=x&start=2026-12-01&end=2026-12-31",
+    expect.anything(),
+  );
+  await click("上一頁");
 });

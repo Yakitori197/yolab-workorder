@@ -48,6 +48,11 @@ const api = spawn("python", ["-m", "yolab_workorder.server"], {
   stdio: "inherit",
   windowsHide: true,
 });
+const worker = spawn("python", ["-m", "yolab_workorder.worker"], {
+  env: runtime,
+  stdio: "inherit",
+  windowsHide: true,
+});
 const web = spawn(process.execPath, ["node_modules/vite/bin/vite.js"], {
   cwd: "../frontend",
   env: webEnv,
@@ -133,6 +138,7 @@ try {
   );
 } finally {
   await browser?.close();
+  worker.kill();
   web.kill();
   api.kill();
 }

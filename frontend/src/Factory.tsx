@@ -1,4 +1,5 @@
 import { useState, useEffect, type FormEvent } from "react";
+import DataCenter from "./DataCenter";
 import "./factory.css";
 
 type Item = { id: string; code: string; name: string; active: boolean };
@@ -19,7 +20,10 @@ type Order = {
   passed: number;
   samples: number;
 };
-type Data = Record<Kind, Item[]> & {
+export type Data = Record<Kind, Item[]> & {
+  page: number;
+  more: boolean;
+  today: string;
   orders: Order[];
   operators: { id: string; login: string }[];
 };
@@ -56,7 +60,7 @@ type Detail = {
     inspected_at: string;
   }[];
 };
-type Props = {
+export type Props = {
   role: string;
   t: (zh: string, en: string) => string;
   call: <T>(path: string, method?: string, body?: object) => Promise<T>;
@@ -119,6 +123,8 @@ export default function Factory({ role, t, call, run }: Props) {
     return: t("退回重工", "Return"),
     cancel: t("取消工單", "Cancel order"),
     orders: t("工單", "Orders"),
+    imports: t("匯入中心", "Import"),
+    reports: t("品質報表", "Reports"),
     masters: t("主檔", "Master data"),
     keys: t("AOI 金鑰", "AOI keys"),
     audit: t("稽核", "Audit"),
@@ -131,6 +137,21 @@ export default function Factory({ role, t, call, run }: Props) {
   const [item, pick] = useState<Item>();
   const [filter, filterBy] = useState("");
   const [search, find] = useState("");
+  const [station, setStation] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const loadPage = (p: number) =>
+    run(async () => {
+      const params = new URLSearchParams({
+        page: String(p),
+        q: search,
+        status: filter,
+      });
+      if (station) params.set("station", station);
+      if (start) params.set("start", start);
+      if (end) params.set("end", end);
+      set(await call<Data>("factory?" + params));
+    });
   const [query, lookup] = useState("");
   const [ng, defect] = useState(false);
   const [keys, setKeys] = useState<Key[]>([]);
@@ -141,6 +162,11 @@ export default function Factory({ role, t, call, run }: Props) {
   const o = detail?.order;
   const refresh = async (id?: string) => {
     const d = await call<Data>("factory");
+    find("");
+    filterBy("");
+    setStation("");
+    setStart("");
+    setEnd("");
     set(d);
     show(
       id && d.orders.some((x) => x.id === id)
@@ -238,7 +264,7 @@ export default function Factory({ role, t, call, run }: Props) {
       <div className="tabs">
         {[
           "orders",
-          ...(manager ? ["masters"] : []),
+          ...(manager ? ["masters", "imports", "reports"] : []),
           ...(admin ? ["keys", "audit"] : []),
         ].map((key) => (
           <button
@@ -250,6 +276,20 @@ export default function Factory({ role, t, call, run }: Props) {
           </button>
         ))}
       </div>
+      {manager && (tab === "imports" || tab === "reports") && (
+        <DataCenter
+          key={tab}
+          report={tab === "reports"}
+          {...{ t, call, run, data, labels }}
+          inspect={(id) =>
+            run(async () => {
+              show(await call<Detail>("orders/" + id));
+              next(crypto.randomUUID());
+              select("orders");
+            })
+          }
+        />
+      )}
       {tab === "orders" && editor === undefined && !o && (
         <>
           <div className="bar">
@@ -282,6 +322,37 @@ export default function Factory({ role, t, call, run }: Props) {
                 </option>
               ))}
             </select>
+            <select
+              aria-label={t("篩選工站", "Filter station")}
+              value={station}
+              onChange={(e) => setStation(e.target.value)}
+            >
+              <option value="">{t("全部工站", "All stations")}</option>
+              {data.stations.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code}
+                </option>
+              ))}
+            </select>
+            <label>
+              {t("交期起日", "Due from")}
+              <input
+                type="date"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </label>
+            <label>
+              {t("交期迄日", "Due through")}
+              <input
+                type="date"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </label>
+            <button onClick={() => void loadPage(1)}>
+              {t("查詢全部頁面", "Search all pages")}
+            </button>
           </div>
           {!matches.length && (
             <p>{t("目前沒有符合條件的工單。", "No matching orders.")}</p>
@@ -323,6 +394,25 @@ export default function Factory({ role, t, call, run }: Props) {
               <i data-state={x.status}>{labels[x.status]}</i>
             </button>
           ))}
+          {(data.more || data.page > 1) && (
+            <div className="bar">
+              <button
+                disabled={data.page === 1}
+                onClick={() => void loadPage(data.page - 1)}
+              >
+                {t("上一頁", "Previous")}
+              </button>
+              <span>
+                {t("頁次", "Page")} {data.page}
+              </span>
+              <button
+                disabled={!data.more}
+                onClick={() => void loadPage(data.page + 1)}
+              >
+                {t("下一頁", "Next")}
+              </button>
+            </div>
+          )}
         </>
       )}
       {tab === "orders" && editor !== undefined && (
@@ -676,7 +766,9 @@ export default function Factory({ role, t, call, run }: Props) {
                 {time(x.at)} · {x.actor_login ?? x.actor} · {x.entity} /{" "}
                 {x.action}
               </summary>
-              <small>{x.target_login ? `${x.target_login} · ${x.target}` : x.target}</small>
+              <small>
+                {x.target_login ? `${x.target_login} · ${x.target}` : x.target}
+              </small>
               <pre>
                 {JSON.stringify(
                   { before: x.before_data, after: x.after_data },
