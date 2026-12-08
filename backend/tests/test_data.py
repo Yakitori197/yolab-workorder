@@ -313,3 +313,23 @@ def test_quality_snapshot(shop):
         result["details"]
     )
     assert ready(b, period(b))["summary"][0]["yield_pct"] == 66.67
+
+
+def test_sheetjs_content_types():
+    def package(declaration):
+        out = io.BytesIO(xlsx())
+        with zipfile.ZipFile(out, "a") as z:
+            z.writestr("[Content_Types].xml", f"<Types>{declaration}</Types>")
+        return out.getvalue()
+
+    plain = package(
+        '<Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>'
+    )
+    assert imports.parse(plain, "xlsx", "products") == (
+        [(2, {"code": "001", "name": "輪"})],
+        [],
+    )
+    macro = package(
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/>'
+    )
+    assert imports.preview(None, None, macro, "xlsx", "products")[1]

@@ -52,10 +52,21 @@ def workbook(data):
                     node.tag.split("}")[-1]
                     not in ("f", "externalReference", "formula", "definedName")
                 )
-                check(
-                    node.get("TargetMode", "").lower() != "external"
-                    and "macroenabled" not in node.get("ContentType", "").lower()
+                check(node.get("TargetMode", "").lower() != "external")
+                check("vbaproject" not in node.get("Type", "").lower())
+                # SheetJS declares a default for .bin even without binary parts.
+                # Every actual .bin entry is rejected above, independently of this map.
+                unused_binary_default = (
+                    name == "[content_types].xml"
+                    and node.tag.split("}")[-1] == "Default"
+                    and node.get("Extension", "").lower() == "bin"
                 )
+                if not unused_binary_default:
+                    content_type = node.get("ContentType", "").lower()
+                    check(
+                        "macroenabled" not in content_type
+                        and "vbaproject" not in content_type
+                    )
             if name == "xl/workbook.xml":
                 check(len(root.findall(".//{*}sheet")) == 1)
                 book = True
