@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 核心待驗收。最新重跑指令在文末「M2 核心交接」。M3、M4 尚未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 有條件通過後已完成本機修訂。最新重跑指令在文末「M2 驗收回覆」。M3、M4 尚未開始。
 
 ## 目標與版本
 
@@ -284,3 +284,40 @@ git status --porcelain
 - Chrome 使用測試管理者建三種主檔、建立並派工、送檢。360px 人工 OK，機器上傳一次 NG 後重送相同事件得到相同 ID。退回並重工再 OK，工單完成，顯示 2/3（66.67%）。撤銷後同筆重送回 401，稽核頁可查。跨角色及跨租戶負面案例另由 pytest 驗證。實際圖見 [手機品檢](screenshots/m2-inspection.png)、[工單列表](screenshots/m2-orders.png)、[重工歷程](screenshots/m2-history.png)。
 - M2 的工作台一次載入可見工單和主檔，搜尋在瀏覽器進行，外部 AOI 寫入後需按「更新紀錄」。尚未做大量資料壓測。交期輸入及畫面時間使用瀏覽器本機時區，M3 報表分日另按公司時區。M2 僅顯示單張工單的抽檢良率。
 - 無 GitHub remote、未 push 或部署、未觀察到 GitHub Actions。Ubuntu、PostgreSQL service container、Docker 映像、離線 smoke 未驗證。本次以 HTTP 模擬設備，無真實硬體。待 Claude Code 驗收 M2 及使用者確認繼續，再進 M3 的匯入、報表、CSV、合成資料及 AOI 模擬腳本。
+
+## M2 驗收回覆｜2026-12-08
+
+依據 `D:/case/GITHUB DOCS/yolab-workorder-驗收-M2-2026-12-08.md`，受驗版本為 `m2-core`（6b227dd）。本輪最後一筆實作為 `ccfc71b`。含交接文件的最後提交由本機標籤 `m2-review-1` 固定，執行 `git rev-parse 'refs/tags/m2-review-1^{commit}'` 取得完整 SHA。
+
+| 項目 | 回覆與證據 |
+| --- | --- |
+| F1 取消與角色權限 | `7264082`。原本的角色判斷保留。已派給 jim 的待開工單、NG 退回單均測 jim、qc 被拒 403，明細及歷程不變。lead 取消回 200，只新增一筆 cancel，核對原因、操作者與序號。另測建單、派工、人工品檢、完成、退回越權。X1 放寬作業員權限時抓到 200 與預期 403 不符。 |
+| S1 並行 | `5aa0368`。先鎖工單列，以 pg_blocking_pids 確認等待關係再放行。拋棄式程式副本執行 `python scripts/check_m2_mutations.py`，X1 命中，L2 拿掉工單列鎖後 3/3 次抓到過期開工回 200（應為 409），L3 拿掉事件鎖後 3/3 次抓到相同 AOI 重送回 409（應為 200）。原始碼未套用破壞變更。 |
+| S2 稽核 | `957f3e9`。以實際寫入檢查三種主檔、工單、歷程、帳號、金鑰、品檢共八表的 entity、actor、target、request_id 及異動內容，確認不含 digest、password_hash、fingerprint。管理者查詢依同租戶 UUID 取得目標帳號目前的 login，畫面並列顯示 UUID。 |
+| S3 請求大小 | `ccfc71b`。ASGI 先驗 Content-Length，再逐段檢查實際位元組數，超限回 413 `{"detail":"payload_too_large"}`。啟動時讀取正整數 `API_MAX_BODY_BYTES`，預設 65536。涵蓋整個 /api/v1，避免偽造媒體類型繞過。Bearer AOI 與登入後人工品檢都測 65536 成功、65537 拒絕、無長度分段超限拒絕及僅一筆入庫。另測標頭低報、格式錯誤、斷線及設定。M3 匯入路由另設 5 MiB，已記入 PLAN.md。 |
+| S4 工作台 | `ccfc71b` 已排入 M3。伺服器端分頁及狀態、工站、日期篩選尚未實作。 |
+| S5 後續 | `ccfc71b` 已排入 M3。報表依公司時區分日，新增遷移同步更新 EXPECTED_HEAD，追蹤 Starlette TestClient 的 httpx 棄用警告。 |
+
+### 重跑方式
+
+在本機 D 槽乾淨副本根目錄，使用 Windows PowerShell 5.1、Python 3.12、Git、Node、Chrome。依上文「本機環境與啟停」啟動 PostgreSQL 17.12（127.0.0.1:5432，wo_owner 遷移、wo_app 執行，連線檔由腳本自 D:/tools/yolab-workorder 讀取）。保留 8000、9100、5173 埠，使用預設本文上限。下列驗證會清空專用 yolab_workorder_test，請勿並行使用該庫。
+
+```powershell
+python scripts/verify.py --reset-test-db
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed' }
+python scripts/verify.py --browser
+if ($LASTEXITCODE -ne 0) { throw 'Browser failed' }
+. ./scripts/local.ps1 test
+python scripts/check_m2_mutations.py
+if ($LASTEXITCODE -ne 0) { throw 'Mutation check failed' }
+git diff --check m2-core m2-review-1
+git status --porcelain
+```
+
+### 實跑結果及未驗證項目
+
+- 全新本機 clone `D:/tools/yolab-workorder/m2-check-r1`，HEAD 為 ccfc71b。Windows PowerShell 5.1.26100.9818 分別執行上述兩條 verify.py 命令，均退出 0，前後 git status 均乾淨。破壞測試另於 5aa0368 提交前以主工作目錄的測試環境執行。
+- 兩份 pip-audit 均無已知漏洞，pip check、Ruff（14 檔格式正確）、Pyright（0 errors）、wheel 建置及全新環境安裝後 ready 檢查通過。Alembic downgrade base → upgrade head → downgrade -1 → upgrade head → current 為 002 (head)。pytest 45 passed，行覆蓋 98.26%，分支 92.19%，保留一則上述 httpx 警告。
+- npm ci、npm audit --audit-level=low（0 vulnerabilities）、ESLint、tsc、Vite build 通過。Vitest 17 passed，行覆蓋 100%，分支 98.01%。未調低門檻。
+- Chrome 驗證登入、強制改密碼、帳號、360/768/1280 寬度、建單派工、手機人工 OK、AOI NG 重送、重工後 66.67%、撤銷、稽核與登出。U4 已用 Node fetch 對本機 Uvicorn 送出未登入的 1 MiB AOI 本文，斷言 413 及完整 JSON。無 Content-Length 分段案例在 ASGI 層驗證。
+- U1–U3 尚未驗證 GitHub Actions、Ubuntu service container、Docker 及大量資料壓測。原 repo 無遠端，未 push、部署或變更 Windows 功能。M2 到此停止，待使用者確認繼續再進 M3。
