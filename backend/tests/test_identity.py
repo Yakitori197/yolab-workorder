@@ -33,7 +33,11 @@ def clean():
     assert owner.url.database == api.engine.url.database == "yolab_workorder_test"
     with owner.begin() as c:
         assert c.scalar(text("select current_database()")) == "yolab_workorder_test"
-        c.execute(text("truncate tenants,users,sessions,login_limits,demo_marker"))
+        c.execute(
+            text(
+                "truncate tenants,users,sessions,login_limits,demo_marker,products,stations,customers,work_orders,order_events,inspections,api_keys,audit_log"
+            )
+        )
         t = c.scalar(
             text("insert into tenants(slug,name) values('alpha','Alpha') returning id")
         )

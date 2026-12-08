@@ -14,6 +14,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from .factory import register
 from .identity import (
     Access,
     Account,
@@ -29,7 +30,7 @@ from .identity import (
     weak,
 )
 
-EXPECTED_HEAD = "001"
+EXPECTED_HEAD = "002"
 prod = production()
 COOKIE = "__Host-wo_session" if prod else "wo_session"
 TRUSTED_PROXIES = tuple(
@@ -76,6 +77,7 @@ logger = logging.getLogger("uvicorn.error")
 async def observe(request: Request, call_next):
     start = time.monotonic()
     rid = str(uuid4())
+    request.state.rid = rid
     response = await call_next(request)
     route = getattr(request.scope.get("route"), "path", "unknown")
     elapsed = time.monotonic() - start
@@ -160,14 +162,14 @@ def profile(user, token: str):
 
 
 @contextmanager
-def authorized(request: Request, *, admin=False, limited=False):
+def authorized(request: Request, *, admin=False, limited=False, business=False):
     token = request.cookies.get(COOKIE, "")
     key = digest(token)
     with engine.begin() as c:
         tenant = c.scalar(text("select resolve_session(:k)"), {"k": key})
         if not tenant:
             raise HTTPException(401)
-        if request.method == "GET":
+        if request.method == "GET" or business:
             scope(c, tenant)
         else:
             serialize(c, tenant)
@@ -199,6 +201,12 @@ def authorized(request: Request, *, admin=False, limited=False):
             {"t": tenant, "k": key},
         ):
             raise HTTPException(401)
+        c.execute(
+            text(
+                "select set_config('wo.actor',:a,true),set_config('wo.request',:r,true)"
+            ),
+            {"a": f"user:{user.id}", "r": request.state.rid},
+        )
         yield c, user
 
 
@@ -417,3 +425,6 @@ def reset(request: Request, uid: UUID):
         )
         revoke(c, t, uid)
     return {"temporary": pw}
+
+
+register(app, authorized, engine)
