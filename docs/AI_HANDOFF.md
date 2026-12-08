@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0 初驗通過，修訂已記於文末，M1–M4 未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0-r1 已修正，M1 骨架待驗收。最新環境與重跑指令見文末「M1 骨架交接」。M2–M4 未開始。
 
 ## 目標與版本
 
@@ -128,3 +128,118 @@ Get-Content -Encoding UTF8 docs/PLAN.md
 | N2 建議 | 採納。僅非正式環境、模式開啟且資料庫有標記的種子初建可用持久隨機密碼。M1 測重啟、延遲登入與正式環境拒啟。 | daef67f |
 
 計畫提交前 git diff --check 無錯誤。複查可執行 `git diff m0-review-1 m0-review-2 -- docs/PLAN.md` 及 `git diff --check m0-review-1 m0-review-2`。規格算例為 1 OK 加 1 NG，取消 NG 單後良率仍 50%。尚無應用實測。依報告於 M1 一併核對 N1、N2、S6。
+
+## M1 骨架交接｜2026-12-08
+
+本機 main，M1 最後提交以輕量標籤 `m1-skeleton` 固定（`git rev-parse 'refs/tags/m1-skeleton^{commit}'`）。以下更新取代前面 M0 的環境預估。M2 尚未開始。
+
+| 提交 | 可核對的內容 |
+| --- | --- |
+| daef67f、58a1d6f | M0-r1 規格 N1、N2 及逐項回覆，m0-review-2。N1 的正式報表測試屬 M3。 |
+| 494afd3 | S6，M1 首筆提交加入 .gitattributes。 |
+| d30e7d3 | Alembic 001、SQLAlchemy 2 Core、租戶與帳號 CLI、FastAPI、四角色、Argon2id、受限 session、速率限制、稽核前的結構化請求日誌與獨立 metrics、真 PostgreSQL 測試。 |
+| 6c285a2 | React 雙語登入、改密碼、管理帳號與角色、Vitest 與實機瀏覽器截圖。 |
+| 6b8851c | S6 換行檢查、Windows 腳本及 .github/workflows/ci.yml。無部署。 |
+
+### 關鍵邊界
+
+- 租戶由登入代碼定位，後續由 cookie 摘要查出。交易內 set_config 和明確租戶條件並用，tenants、users、sessions 強制 RLS。只有 wo_owner 具佈建政策。應用只使用 wo_app，不能持有 MIGRATION_URL。任意 SQL 執行權不在 RLS 的防護範圍內，禁止把資料庫憑證交給前端。
+- M1 以 CLI 建立公司及首位管理者。人員用 /api/v1/login、me、password、logout。只有管理者可列出、新增、改角色、停用及重設同公司帳號。其餘三角色在 M1 僅可自助，業務權限自 M2 起加。防止移除最後一名有效管理者。
+- N2 由 cli.py 的 seed-demo 與 test_demo 驗證。僅非正式環境、DEMO_MODE=1、owner 已建立 demo_marker 資料列才允許。測試重跑種子、比對密碼檔，將臨時到期欄設為過去 20 分鐘，四個種子角色仍可直接登入。另測正式模式拒絕。未實際等待 20 分鐘或重啟 Compose。正式部署不得設定 DEMO_MODE。
+- /live、/ready、/docs 與 /openapi.json 走 API 埠。以 python -m yolab_workorder.server 啟動時預設不開監控埠。設定獨立 METRICS_TOKEN 後在 127.0.0.1:9100 驗 Bearer。M1 指標為請求數與延遲。測試直接呼叫兩個 ASGI app，未對實際 9100 做外網測試。
+
+### 本機環境與啟停
+
+Windows，PowerShell 7，Python 3.12.0，Node 26.14.0、npm 11.21.3。新增工具、套件與暫存放 D 槽。從 [EDB Windows x64 binaries](https://www.enterprisedb.com/download-postgresql-binaries) 取得 17.12-3，SHA-256 `6ae2465747d38647b156ad2465b16a3e463e88e4b22bd8e154333144c7b04ef4` 與官方 .sha256 相符，解出 bin、lib、share 至 D:/tools/pgsql。postgres、initdb、pg_ctl --version 均 17.12。已使用 initdb（UTF8、locale C、SCRAM、yolab_local）初始化一次，勿重做。無 Windows 服務、未變更系統功能。
+
+資料目錄 D:/tools/yolab-workorder/data。psql 查證只聽 127.0.0.1:5432。開發庫 yolab_workorder 與專用空白起始測試庫 yolab_workorder_test 均已升至 001。wo_owner 擁有兩庫與資料表，wo_app 非擁有者，兩者均非 superuser 且無 BYPASSRLS。憑證檔位於 repo 外，限制目前 Windows 帳號讀取。下列為本機同一使用者的操作方式，無需印出密碼。
+
+```powershell
+$t='D:/tools/yolab-workorder'
+$pg='D:/tools/pgsql/bin'
+& "$pg/pg_ctl.exe" -D "$t/data" status
+if ($LASTEXITCODE -eq 3) {
+  & "$pg/pg_ctl.exe" -D "$t/data" -o "-h 127.0.0.1 -p 5432" -l "$t/server.log" -w start
+}
+& "$pg/pg_isready.exe" -h 127.0.0.1 -p 5432
+# 僅在所有使用者都完成驗證後才停機
+# & "$pg/pg_ctl.exe" -D "$t/data" -m fast -w stop
+```
+
+### 驗收重跑
+
+從乾淨的 D 槽副本根目錄執行。請勿讓兩份驗收同時操作相同測試庫。downgrade 和 pytest 都會清除專用測試資料，禁止指向開發或正式庫。scripts/local.ps1 test 設定 APP_ENV、DATABASE_URL（wo_app）、MIGRATION_URL（wo_owner）、PATH 與 D 槽快取。只在受信任的維運或測試終端使用。SQLAlchemy 原生 _immutabledict_cy 被本機 Application Control 封鎖，windows-wheel.ps1 改裝同版官方純 Python wheel，對照 requirements.lock 雜湊，不修改安全政策。
+
+```powershell
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$true
+$env:TEMP=$env:TMP='D:/tools/yolab-workorder/tmp'
+python -m venv .venv
+. ./scripts/local.ps1 test
+python scripts/check_shell.py
+Set-Location backend
+python -m pip install --require-hashes -r requirements-dev.lock
+../scripts/windows-wheel.ps1 -Python (Get-Command python).Source
+python -m pip check
+python -m pip_audit --require-hashes --disable-pip -r requirements.lock
+python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
+python -m ruff check .
+python -m ruff format --check .
+python -m pyright
+python -m alembic upgrade head
+python -m alembic downgrade -1
+python -m alembic upgrade head
+python -m alembic current
+python -m pytest -q --cov --cov-report=json:coverage.json
+python check_coverage.py
+python -m build --wheel --no-isolation
+$iso=Join-Path $env:TEMP ("wheel-"+[guid]::NewGuid())
+python -m venv $iso
+$s="$iso/Scripts/python.exe"
+& $s -m pip install --require-hashes -r requirements.lock
+../scripts/windows-wheel.ps1 -Python $s
+& $s -m pip install --no-deps (Get-Item dist/*.whl).FullName
+& $s -m pip check
+& $s -c 'from yolab_workorder.api import ready; assert ready()["ready"]'
+Set-Location ../frontend
+npm.cmd ci
+npm.cmd audit --audit-level=low
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd run coverage
+npm.cmd run build
+Set-Location ..
+git diff --check m0-review-2 m1-skeleton
+git status --porcelain
+```
+
+### 人工操作（開發庫）
+
+在 repo 根目錄分別開兩個 PowerShell。第一個終端會產生新公司代碼及一次性密碼，僅在本機查看。不要把輸出貼進驗收報告。第二個終端不需要任何資料庫環境變數。
+
+```powershell
+. ./scripts/local.ps1 development
+Set-Location backend
+$env:PYTHONPATH="$pwd/src"
+$slug="try-"+[guid]::NewGuid().ToString('N').Substring(0,8)
+$slug
+python -m yolab_workorder.cli create-tenant --slug $slug --admin chief
+Remove-Item Env:MIGRATION_URL
+python -m yolab_workorder.server
+```
+
+```powershell
+$env:PATH='C:\Program Files\nodejs;'+$env:PATH
+Set-Location frontend
+npm.cmd run dev
+```
+
+開啟 http://127.0.0.1:5173，輸入上述公司代碼與 chief，改密碼後重新登入。請保持 127.0.0.1 與埠號以符合 Origin。兩個終端各按 Ctrl+C 停止。
+
+### 本機證據與限制
+
+- 上述後端檢查實跑。初次由空測試庫升版、降一版、再升版，current 為 001 (head)。Ruff、Pyright、pip check 通過。兩份鎖檔 pip-audit 均 No known vulnerabilities found。pytest 10 passed，行 97.42%、分支 90.32%，門檻分別為 90%／80%。Starlette TestClient 對 httpx 發出一則棄用警告，後續評估 httpx2。未調降測試門檻。
+- 建出 yolab_workorder-0.1.0-py3-none-any.whl，另建 D 槽乾淨 venv，依 runtime lock 安裝後以 --no-deps 裝 wheel，pip check 及 ready() 通過。S6 檢查目前 0 個追蹤的 .sh，另於隔離 Git 目錄驗證同一檔含 CRLF 退出 1、改 LF 退出 0。
+- npm ci、audit（0 vulnerabilities）、lint、tsc、Vitest 11 passed、Vite build 成功。Vitest 的 App.tsx 行與分支皆 100%，入口 main.tsx 只掛載 React，另以瀏覽器實測。Chrome 隔離 Playwright 實跑首次登入、改密碼、重新登入、新增帳號與登出，360、768、1280px 無水平溢出。見 [登入](screenshots/m1-login.png) 與 [手機帳號管理](screenshots/m1-accounts.png)。這次操作使用暫存腳本，完整業務 E2E 留到 M4。
+- 無 remote、未 push、無 GitHub Actions run。Windows 本機執行可攜與後端檢查，Ubuntu、PostgreSQL service container、Docker build 與離線 smoke 均僅 CI，未驗證。Docker 與業務 E2E 工作尚未加入本階段 workflow。無雲端部署。
+- 下一步交 Claude Code 驗收 M1，先讀新報告並逐項處理。等使用者說繼續才開始 M2。
