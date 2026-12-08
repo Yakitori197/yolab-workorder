@@ -389,3 +389,57 @@ def test_invalid_transitions(shop):
     final = action(b, action(b, reassigned, "start"), "submit")
     send(b, "/inspections", sample(final))
     reject(action(b, final, "complete"), [])
+
+
+@pytest.mark.parametrize("returned", [False, True])
+def test_cancel_permissions(shop, returned):
+    b, refs, ids = shop
+    worker, qc = person("jim"), person("qc")
+    o = action(b, create(b, refs), "assign", assignee_id=ids["jim"])
+    if returned:
+        o = action(worker, action(worker, o, "start"), "submit")
+        send(qc, "/inspections", sample(o, "NG"))
+        o = action(qc, o, "return", reason="polish")
+    path = "/orders/" + o["id"]
+    before = get(b, path)
+    for denied in (worker, qc):
+        action(denied, o, "cancel", 403, reason="withdrawn")
+        assert get(b, path) == before
+    cancelled = action(person("lead"), o, "cancel", reason="withdrawn")
+    assert cancelled["status"] == "cancelled"
+    after = get(b, path)
+    assert after["inspections"] == before["inspections"]
+    assert after["events"][:-1] == before["events"]
+    last = after["events"][-1]
+    assert (last["action"], last["reason"], last["actor"], last["seq"]) == (
+        "cancel",
+        "withdrawn",
+        "lead",
+        o["version"] + 1,
+    )
+
+
+@pytest.mark.parametrize("name", ["jim", "qc"])
+def test_deny_planning(shop, name):
+    b, refs, ids = shop
+    denied = person(name)
+    o = action(b, create(b, refs), "assign", assignee_id=ids["jim"])
+    send(
+        denied,
+        "/orders",
+        {**refs, "order_no": "WO-2", "quantity": 1, "due_at": o["due_at"]},
+        expect=403,
+    )
+    action(denied, o, "assign", 403, assignee_id=ids["sam"])
+
+
+@pytest.mark.parametrize("name", ["jim", "lead"])
+def test_deny_quality(shop, name):
+    b, refs, ids = shop
+    denied = person(name)
+    o = prepare(b, refs, ids["jim"])
+    send(denied, "/inspections", sample(o), expect=403)
+    send(b, "/inspections", sample(o))
+    action(denied, o, "complete", 403)
+    send(b, "/inspections", sample(o, "NG"))
+    action(denied, o, "return", 403, reason="polish")
