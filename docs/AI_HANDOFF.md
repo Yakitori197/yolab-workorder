@@ -1,22 +1,22 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0 文件待確認，M1–M4 未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0 初驗通過，修訂已記於文末，M1–M4 未開始。
 
 ## 目標與版本
 
 讓中小工廠以一張工單串起資料檢查、派工、人工與 AOI 抽檢、良率及交期追溯。完整設計見 [M0 計畫](PLAN.md)。
 
 - 本機 main。計畫提交 `caa377c172f10a864d3dca7e34e87c742a1f39c6`。
-- M0 最後提交以本機 Git 標籤 `m0-plan` 固定，訊息為 `docs: record M0 evidence and review instructions`，含本交接文件。執行 `git rev-parse 'refs/tags/m0-plan^{commit}'` 取得完整 SHA，後續開發不移動標籤。
+- M0 初驗最後提交以本機 Git 標籤 `m0-plan` 固定，訊息為 `docs: record M0 evidence and review instructions`，含本交接文件。執行 `git rev-parse 'refs/tags/m0-plan^{commit}'` 取得完整 SHA，後續開發不移動標籤。
 - M0 只交付兩份 Markdown。未建立 GitHub repo、設定 remote、push、部署、安裝工具或更動 Windows 功能。
 
-## 開工依據與逐項回覆
+## 初驗前開工依據（歷史紀錄）
 
 已讀 D:/case/AGENTS.md、Grok Bot/agent-guidance/WORKFLOW.md，以及 D:/case/GITHUB DOCS 內 2026-12-08 的「GitHub競爭力缺口與新作品建議」、「GitHub作品更新與驗證」和工單品檢驗收提示詞。依當次新作品需求，維持 M0–M4 分界。
 
-`(Get-ChildItem 'D:/case/GITHUB DOCS' -Filter 'yolab-workorder-驗收-M*.md' -File | Measure-Object).Count` 回傳 0。尚無驗收報告，無必須修正項目可回覆。每次重新開工或收到修正指示先讀最新一份，依原編號記錄問題、修正 commit 與重跑結果，或異議與理由。
+`(Get-ChildItem 'D:/case/GITHUB DOCS' -Filter 'yolab-workorder-驗收-M*.md' -File | Measure-Object).Count` 回傳 0。初次提交時尚無驗收報告，無必須修正項目可回覆。每次重新開工或收到修正指示先讀最新一份，依原編號記錄問題、修正 commit 與重跑結果，或異議與理由。
 
-GitHub 連接器唯讀查詢 get_repo(Yakitori197/yolab-workorder) 回 404，list_repositories(owner=Yakitori197, page_size=100) 可見 28 個不同名稱，未見同名。無法排除連接器無權查看的私有項目。建立遠端前須再查並另獲授權。
+GitHub 連接器唯讀查詢 get_repo(Yakitori197/yolab-workorder) 回 404，list_repositories(owner=Yakitori197, page_size=100) 可見 28 個不同名稱，未見同名。無法排除連接器無權查看的私有項目。後續決議見文末 U1。
 
 ### 既有作品的依據
 
@@ -34,10 +34,10 @@ GitHub 連接器唯讀查詢 get_repo(Yakitori197/yolab-workorder) 回 404，lis
 
 1. 同源 session、租戶條件加強制 RLS，背景工作使用 PostgreSQL 租約。M1 要驗證連線池重用及權限失效。
 2. 單站、單一當前作業員、分輪抽檢。主管派工，品檢員或管理者結案，AOI 只記錄。當輪有 NG 必須退回。
-3. 良率按檢測次數含重檢、排除重送。準時率按已到期工單含逾期未完。計畫附 2/3 與 1/2 算例。
+3. 良率按檢測次數含重檢、排除重送。準時率按期間內交期已到或提前完成計算，排除取消單。修訂後兩個算例皆為 2/3。
 4. 覆蓋率提案為前後端各自行 90%、分支 80%。M0 無測試與既有門檻變更。
 
-## 驗證與重跑
+## 初驗版本驗證與重跑（m0-plan）
 
 M0 只需 PowerShell、Git 和可讀取本機 repo 的權限。無需 Python、Node、PostgreSQL、Docker 或連線憑證。
 
@@ -54,8 +54,8 @@ git log --check --oneline m0-plan
 git ls-tree -r --name-only m0-plan
 git remote -v
 git status --porcelain
-Select-String -Path docs/PLAN.md -Pattern '^## '
-Get-Content -Encoding UTF8 docs/PLAN.md,docs/AI_HANDOFF.md
+git show m0-plan:docs/PLAN.md | Select-String '^## '
+git show m0-plan:docs/AI_HANDOFF.md
 ```
 
 驗收預期為兩筆提交，標籤樹只有 docs/PLAN.md 和 docs/AI_HANDOFF.md。人工比對需求、角色矩陣、資料關聯、狀態轉移、畫面和里程碑。M0 無可破壞的權限實作，測試有效性實驗自 M1 起進行。
@@ -65,4 +65,55 @@ Get-Content -Encoding UTF8 docs/PLAN.md,docs/AI_HANDOFF.md
 - 未跑應用、安裝、lint、型別、測試、coverage、build、audit、遷移、E2E、備份演練或 CI。無實際畫面。舊專案 CI 結果不能作為本案證據。
 - 依使用者提供的環境限制，本機 Docker 引擎不可用，本次未重新測試。Compose、PostgreSQL 容器、Docker 映像與離線 smoke 預計僅在 CI 驗證，目前皆未驗證。未來須記錄對應 SHA、run 與 job 結果。
 - M1 先盤點 D 槽 PostgreSQL，預計以 loopback 連線獨立開發庫與可拋棄測試庫，分開遷移及應用身分。實際埠、資料庫名稱、環境變數與重跑命令待 M1 確認。不使用 SQLite 代替隔離測試。所有新增工具放 D 槽，使用 python -m pyright 與 python -m 套件。
-- 先交 Claude Code 驗收 M0，等待使用者確認繼續。若有必修，先回覆與修正。建立 GitHub repo、push、雲端部署各須事前授權，CI 不含部署。
+- 建立 GitHub repo、push、雲端部署各須事前授權，CI 不含部署。
+
+## M0 驗收回覆（2026-12-08）
+
+Claude Code 報告 `D:/case/GITHUB DOCS/yolab-workorder-驗收-M0-2026-12-08.md` 驗收的是 m0-plan（0c86863），結論通過，必須修正 0 項。下列九項均採納，規格修訂提交為 `99c5b6aebc3e3d3d3959601ea479d10cacb832f7`。本輪最後提交以本機標籤 `m0-review-1` 定位。以下只記錄設計決議，實作和測試留在對應里程碑。
+
+| 編號 | 決議與 PLAN.md 核對位置 | 提交 |
+| --- | --- | --- |
+| S1 | 採納。匯入與報表按 due_at 選期間，納入提前完成，四張單算例為 2/3。 | 99c5b6a |
+| S2 | 採納。權限矩陣與工單契約限定管理者、主管從待開工或退回取消，必填原因、留歷程和稽核，報表排除。 | 99c5b6a |
+| S3 | 採納。匯入嚴格驗 UTF-8，CSV_INVALID_ENCODING 提示改存，M3 測 cp950，M4 寫雙語限制。 | 99c5b6a |
+| S4 | 採納。權限矩陣允許品檢員查本人曾人工品檢的工單，歷史讀取不增加寫入權。 | 99c5b6a |
+| S5 | 採納方案 b。api_keys 正常輪替保留上一把 10 分鐘，緊急撤銷立即停整組。M4 在 SECURITY.md 揭露共用設備限制。 | 99c5b6a |
+| S6 | 採納。跨階段品質要求指定 M1 第一筆加入 .gitattributes，CI 檢查 shell 檔 CR。M0 保持純文件。 | 99c5b6a |
+| S7 | 採納。工單契約以接收時間加可設定容差為上限，M2 測 119、120、121 秒。 | 99c5b6a |
+| S8 | 採納。架構規定獨立管理埠及專用 token，M1 測公開埠 404、管理埠 401／200。 | 99c5b6a |
+| S9 | 採納。登入與隔離補 CLI、密碼長度與常見值檢查、一次性密碼、強制改密碼、自助更改與撤銷。 | 99c5b6a |
+
+### 未驗證事項追蹤
+
+- U1 已結案。依 15:10 更新的報告，公開名稱查無結果，無須確認私有 repo。建立遠端及 push 仍須另獲授權。
+- U2：本輪只盤點環境。PATH、PostgreSQL 服務、安裝登錄項及 TCP 5432 監聽均無結果。下列 rg 重跑排除拒絕讀取的系統目錄後 exit 0，只找到另一專案 drawing-change-tracker 的 backend/.venv 內 pgserver 隨附的四個執行檔。未執行或借用該環境，無本案已驗證連線。最新報告記錄已授權在 M1 開工時安裝 PostgreSQL 17，預定將官方 Windows binaries 放在 D:/tools/pgsql，以 initdb 初始化獨立資料目錄，pg_ctl 啟停，只綁 loopback，不註冊服務、不更動 Windows 功能。若 Application Control 阻擋 postgres、initdb 或 pg_ctl，立即停止回報，不繞過。M1 交接須記實際安裝路徑、版本、啟停指令、埠、兩庫、遷移及應用帳號、可重跑的連線環境變數（秘密另注入）。應用角色不得擁有表或具 BYPASSRLS。預計連線位置為  127.0.0.1:5432、開發庫 yolab_workorder、測試庫 yolab_workorder_test。實際連線與角色待驗證。
+- U3：git remote -v 無輸出，未觀察到 CI。M1 加入 .github/workflows。建立遠端與推送獲准前，每項可執行檢查須以 workflow 相同指令在本機重跑並記錄輸出，包括 Ruff、Pyright、pytest 與 coverage、遷移升降版、ESLint、tsc、Vitest、build、pip-audit 及 npm audit。Docker 建置與 smoke test 標為「僅 CI，未驗證」。
+
+本輪修訂前 git rev-parse HEAD m0-plan 兩者皆為 0c86863，git status --porcelain 無輸出，git ls-files --eol 兩檔均 i/lf w/lf。計畫修訂 git diff --check 成功，Git 仍提示未來可能轉 CRLF。重跑環境盤點需 PowerShell、ripgrep，以下查詢無結果時可能沒有輸出。
+
+```powershell
+Get-Command postgres,psql,pg_ctl,pg_isready -ErrorAction SilentlyContinue
+Get-Service -Name '*postgres*' -ErrorAction SilentlyContinue
+Get-ChildItem 'HKLM:/SOFTWARE/PostgreSQL/Installations' -ErrorAction SilentlyContinue
+Get-NetTCPConnection -State Listen -LocalPort 5432 -ErrorAction SilentlyContinue
+rg --files --hidden --no-ignore -g postgres.exe -g psql.exe -g pg_isready.exe -g pg_ctl.exe -g '!$RECYCLE.BIN/' -g '!System Volume Information/' -g '!found.000/' D:/
+```
+
+M1 預定在遷移完成的空白開發庫執行 `python -m yolab_workorder.cli create-tenant --slug demo-a --admin admin`。此命令目前尚未實作，勿在 M0 執行。
+
+### 本輪複驗
+
+```powershell
+Set-Location 'D:/case/yolab-workorder'
+git rev-parse m0-plan m0-review-1 HEAD
+git log --oneline m0-plan..m0-review-1
+git diff --check m0-plan m0-review-1
+git diff --name-only m0-plan m0-review-1
+git ls-files --eol
+git status --porcelain
+git remote -v
+Select-String -Path docs/AI_HANDOFF.md -Pattern '^\| S[1-9] '
+Get-Content -Encoding UTF8 docs/PLAN.md
+```
+
+預期原標籤不變，本輪兩筆提交只修改兩份文件，回覆表九列。等待使用者確認後再進 M1。
