@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0-r1 已修正，M1 骨架待驗收。最新環境與重跑指令見文末「M1 骨架交接」。M2–M4 未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0-r1 已修正，M1 初驗有條件通過，修正見文末「M1 驗收回覆」，重跑請見「驗收重跑（M1 修訂版）」。M2–M4 未開始。
 
 ## 目標與版本
 
@@ -131,7 +131,7 @@ Get-Content -Encoding UTF8 docs/PLAN.md
 
 ## M1 骨架交接｜2026-12-08
 
-本機 main，M1 最後提交以輕量標籤 `m1-skeleton` 固定（`git rev-parse 'refs/tags/m1-skeleton^{commit}'`）。以下更新取代前面 M0 的環境預估。M2 尚未開始。
+本機 main，M1 初驗提交以輕量標籤 `m1-skeleton` 固定（`git rev-parse 'refs/tags/m1-skeleton^{commit}'`）。以下更新取代前面 M0 的環境預估。M2 尚未開始。
 
 | 提交 | 可核對的內容 |
 | --- | --- |
@@ -146,11 +146,11 @@ Get-Content -Encoding UTF8 docs/PLAN.md
 - 租戶由登入代碼定位，後續由 cookie 摘要查出。交易內 set_config 和明確租戶條件並用，tenants、users、sessions 強制 RLS。只有 wo_owner 具佈建政策。應用只使用 wo_app，不能持有 MIGRATION_URL。任意 SQL 執行權不在 RLS 的防護範圍內，禁止把資料庫憑證交給前端。
 - M1 以 CLI 建立公司及首位管理者。人員用 /api/v1/login、me、password、logout。只有管理者可列出、新增、改角色、停用及重設同公司帳號。其餘三角色在 M1 僅可自助，業務權限自 M2 起加。防止移除最後一名有效管理者。
 - N2 由 cli.py 的 seed-demo 與 test_demo 驗證。僅非正式環境、DEMO_MODE=1、owner 已建立 demo_marker 資料列才允許。測試重跑種子、比對密碼檔，將臨時到期欄設為過去 20 分鐘，四個種子角色仍可直接登入。另測正式模式拒絕。未實際等待 20 分鐘或重啟 Compose。正式部署不得設定 DEMO_MODE。
-- /live、/ready、/docs 與 /openapi.json 走 API 埠。以 python -m yolab_workorder.server 啟動時預設不開監控埠。設定獨立 METRICS_TOKEN 後在 127.0.0.1:9100 驗 Bearer。M1 指標為請求數與延遲。測試直接呼叫兩個 ASGI app，未對實際 9100 做外網測試。
+- /live、/ready、/docs 與 /openapi.json 走 API 埠。以 python -m yolab_workorder.server 啟動時預設不開監控埠。設定獨立 METRICS_TOKEN 後在 127.0.0.1:9100 驗 Bearer。M1 指標為請求數與延遲。初驗測試直接呼叫兩個 ASGI app，修訂版另驗證 loopback 實際連線，未對外網開放。
 
 ### 本機環境與啟停
 
-Windows，PowerShell 7，Python 3.12.0，Node 26.14.0、npm 11.21.3。新增工具、套件與暫存放 D 槽。從 [EDB Windows x64 binaries](https://www.enterprisedb.com/download-postgresql-binaries) 取得 17.12-3，SHA-256 `6ae2465747d38647b156ad2465b16a3e463e88e4b22bd8e154333144c7b04ef4` 與官方 .sha256 相符，解出 bin、lib、share 至 D:/tools/pgsql。postgres、initdb、pg_ctl --version 均 17.12。已使用 initdb（UTF8、locale C、SCRAM、yolab_local）初始化一次，勿重做。無 Windows 服務、未變更系統功能。
+Windows，驗收使用內建 Windows PowerShell 5.1，Python 3.12.0，Node 26.14.0、npm 11.21.3。新增工具、套件與暫存放 D 槽。從 [EDB Windows x64 binaries](https://www.enterprisedb.com/download-postgresql-binaries) 取得 17.12-3，SHA-256 `6ae2465747d38647b156ad2465b16a3e463e88e4b22bd8e154333144c7b04ef4` 與官方 .sha256 相符，解出 bin、lib、share 至 D:/tools/pgsql。postgres、initdb、pg_ctl --version 均 17.12。已使用 initdb（UTF8、locale C、SCRAM、yolab_local）初始化一次，勿重做。無 Windows 服務、未變更系統功能。
 
 資料目錄 D:/tools/yolab-workorder/data。psql 查證只聽 127.0.0.1:5432。開發庫 yolab_workorder 與專用空白起始測試庫 yolab_workorder_test 均已升至 001。wo_owner 擁有兩庫與資料表，wo_app 非擁有者，兩者均非 superuser 且無 BYPASSRLS。憑證檔位於 repo 外，限制目前 Windows 帳號讀取。下列為本機同一使用者的操作方式，無需印出密碼。
 
@@ -166,59 +166,33 @@ if ($LASTEXITCODE -eq 3) {
 # & "$pg/pg_ctl.exe" -D "$t/data" -m fast -w stop
 ```
 
-### 驗收重跑
+### 驗收重跑（M1 修訂版）
 
-從乾淨的 D 槽副本根目錄執行。請勿讓兩份驗收同時操作相同測試庫。downgrade 和 pytest 都會清除專用測試資料，禁止指向開發或正式庫。scripts/local.ps1 test 設定 APP_ENV、DATABASE_URL（wo_app）、MIGRATION_URL（wo_owner）、PATH 與 D 槽快取。只在受信任的維運或測試終端使用。SQLAlchemy 原生 _immutabledict_cy 被本機 Application Control 封鎖，windows-wheel.ps1 改裝同版官方純 Python wheel，對照 requirements.lock 雜湊，不修改安全政策。
+在這台電腦的 D 槽乾淨副本根目錄，用 Windows PowerShell 5.1 執行。先依上一節確認 PostgreSQL 正在運作。需要 Python 3.12、Git、已安裝的 Node 與 Chrome，以及目前 Windows 使用者可讀的本機憑證。執行時請勿並行使用專用測試庫。第一條命令會清除、重建 yolab_workorder_test 的 schema 和測試資料，不會使用開發庫。
 
 ```powershell
-$ErrorActionPreference='Stop'
-$PSNativeCommandUseErrorActionPreference=$true
-$env:TEMP=$env:TMP='D:/tools/yolab-workorder/tmp'
-python -m venv .venv
-. ./scripts/local.ps1 test
-python scripts/check_shell.py
-Set-Location backend
-python -m pip install --require-hashes -r requirements-dev.lock
-../scripts/windows-wheel.ps1 -Python (Get-Command python).Source
-python -m pip check
-python -m pip_audit --require-hashes --disable-pip -r requirements.lock
-python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
-python -m ruff check .
-python -m ruff format --check .
-python -m pyright
-python -m alembic upgrade head
-python -m alembic downgrade -1
-python -m alembic upgrade head
-python -m alembic current
-python -m pytest -q --cov --cov-report=json:coverage.json
-python check_coverage.py
-python -m build --wheel --no-isolation
-$iso=Join-Path $env:TEMP ("wheel-"+[guid]::NewGuid())
-python -m venv $iso
-$s="$iso/Scripts/python.exe"
-& $s -m pip install --require-hashes -r requirements.lock
-../scripts/windows-wheel.ps1 -Python $s
-& $s -m pip install --no-deps (Get-Item dist/*.whl).FullName
-& $s -m pip check
-& $s -c 'from yolab_workorder.api import ready; assert ready()["ready"]'
-Set-Location ../frontend
-npm.cmd ci
-npm.cmd audit --audit-level=low
-npm.cmd run lint
-npm.cmd run typecheck
-npm.cmd run coverage
-npm.cmd run build
-Set-Location ..
-git diff --check m0-review-2 m1-skeleton
+powershell.exe -NoProfile -Command 'python scripts/verify.py --reset-test-db; exit $LASTEXITCODE'
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed' }
+powershell.exe -NoProfile -Command 'python scripts/verify.py --browser; exit $LASTEXITCODE'
+if ($LASTEXITCODE -ne 0) { throw 'Browser smoke failed' }
+git diff --check m1-skeleton m1-review-1
 git status --porcelain
 ```
+
+scripts/verify.py 使用 subprocess.run(check=True) 逐步核對退出碼，原生 stderr 保留原樣。腳本建立 .venv、驗證 lock、執行稽核、lint、型別檢查、遷移、pytest 和 coverage、建置 wheel 並在全新環境以 scripts/smoke_ready.py 驗證、執行 npm ci、audit、lint、tsc、Vitest 和 build。Windows 使用 D 槽的 libpq 與同版本、雜湊已驗證的 SQLAlchemy 純 Python wheel。無需執行 .ps1、安裝 pwsh 或修改執行原則。
+
+--browser 使用剛安裝的依賴與測試庫，需 8000、9100、5173 可用。會建立隨機測試公司，獨立啟動 API、管理埠、Vite 及無頭 Chrome，結果存到 frontend/test-results/m1-login.png 與 m1-accounts.png。下次重設測試庫會清掉這筆測試資料。
 
 ### 人工操作（開發庫）
 
 在 repo 根目錄分別開兩個 PowerShell。第一個終端會產生新公司代碼及一次性密碼，僅在本機查看。不要把輸出貼進驗收報告。第二個終端不需要任何資料庫環境變數。
 
 ```powershell
-. ./scripts/local.ps1 development
+$t='D:/tools/yolab-workorder'
+$env:PATH="$pwd\.venv\Scripts;D:\tools\pgsql\bin;"+$env:PATH
+$env:APP_ENV='development'
+$env:DATABASE_URL="postgresql+psycopg://wo_app:$(Get-Content $t/wo_app.pw)@127.0.0.1:5432/yolab_workorder"
+$env:MIGRATION_URL="postgresql+psycopg://wo_owner:$(Get-Content $t/wo_owner.pw)@127.0.0.1:5432/yolab_workorder"
 Set-Location backend
 $env:PYTHONPATH="$pwd/src"
 $slug="try-"+[guid]::NewGuid().ToString('N').Substring(0,8)
@@ -236,10 +210,33 @@ npm.cmd run dev
 
 開啟 http://127.0.0.1:5173，輸入上述公司代碼與 chief，改密碼後重新登入。請保持 127.0.0.1 與埠號以符合 Origin。兩個終端各按 Ctrl+C 停止。
 
-### 本機證據與限制
+### 初驗時的本機證據與限制（m1-skeleton）
 
 - 上述後端檢查實跑。初次由空測試庫升版、降一版、再升版，current 為 001 (head)。Ruff、Pyright、pip check 通過。兩份鎖檔 pip-audit 均 No known vulnerabilities found。pytest 10 passed，行 97.42%、分支 90.32%，門檻分別為 90%／80%。Starlette TestClient 對 httpx 發出一則棄用警告，後續評估 httpx2。未調降測試門檻。
 - 建出 yolab_workorder-0.1.0-py3-none-any.whl，另建 D 槽乾淨 venv，依 runtime lock 安裝後以 --no-deps 裝 wheel，pip check 及 ready() 通過。S6 檢查目前 0 個追蹤的 .sh，另於隔離 Git 目錄驗證同一檔含 CRLF 退出 1、改 LF 退出 0。
 - npm ci、audit（0 vulnerabilities）、lint、tsc、Vitest 11 passed、Vite build 成功。Vitest 的 App.tsx 行與分支皆 100%，入口 main.tsx 只掛載 React，另以瀏覽器實測。Chrome 隔離 Playwright 實跑首次登入、改密碼、重新登入、新增帳號與登出，360、768、1280px 無水平溢出。見 [登入](screenshots/m1-login.png) 與 [手機帳號管理](screenshots/m1-accounts.png)。這次操作使用暫存腳本，完整業務 E2E 留到 M4。
 - 無 remote、未 push、無 GitHub Actions run。Windows 本機執行可攜與後端檢查，Ubuntu、PostgreSQL service container、Docker build 與離線 smoke 均僅 CI，未驗證。Docker 與業務 E2E 工作尚未加入本階段 workflow。無雲端部署。
-- 下一步交 Claude Code 驗收 M1，先讀新報告並逐項處理。等使用者說繼續才開始 M2。
+
+## M1 驗收回覆｜2026-12-08
+
+Claude Code 的 yolab-workorder-驗收-M1-2026-12-08.md 對 m1-skeleton（9b825d7）判定有條件通過。修訂最後提交以本機標籤 `m1-review-1` 定位，可執行 `git rev-parse m1-review-1 HEAD`。M2 尚未開始。
+
+| 編號 | 處理與證據 | 提交 |
+| --- | --- | --- |
+| F1 必修 | 已修正。管理者用臨時密碼登入，查詢、新增、修改、重設使用者皆須 403。另測 me、登出、改密碼後舊 session 失效、重新登入恢復 200 及 5 分鐘到期。 | 20b2f10 |
+| F2 必修 | 已修正。採 5.1 相容方案，移除對 PowerShell 7 變數、stderr 及巢狀引號的依賴。設定 PIP_DISABLE_PIP_VERSION_CHECK，將 ready 檢查獨立為 Python 檔。上方為實跑指令。 | bfec477、8ba5cac、2c95ac0 |
+| S1 | 採納。以公司和使用者分開計數，15 分鐘內驗證原密碼錯 5 次後下一次回 429，撤銷當前 session。測另一個 session 未被撤銷及窗口到期。 | 3eb6d60 |
+| S2 | 採納。GET 只更新本人 session，不取得公司 advisory lock。測試持有公司鎖時 /me、/users 仍可讀。登入與帳號異動保留鎖，M2 依目標記錄鎖定，見 PLAN.md。 | 3eb6d60 |
+| S3 | 採納。ready 讀取 EXPECTED_HEAD，測試比對 Alembic ScriptDirectory 唯一 head。新增遷移要同步修改常數。 | 3eb6d60 |
+| S4 | 採納。依 SecLists 的 NCSC 檔產出 1,197 筆不重複的長密碼摘要，套件 NOTICE.txt 記錄來源、版本、雜湊及 MIT 授權。另拒絕含公司代碼或帳號的密碼。 | 3eb6d60 |
+| S5 | 採納。TRUSTED_PROXIES 以逗號分隔 IP 或 CIDR，預設不信任轉送標頭。有測不可信對端、多層代理和格式錯誤。Compose 設定待 M4。 | 3eb6d60 |
+| S6 | 採納。補 12 小時絕對到期、Demo 欄位及正式環境匯入 API 拒啟測試。保留原有 Demo 測試。正式 cookie 改用 __Host- 前綴，三個 CI actions 由 git ls-remote 核對原標籤並釘選 SHA。Starlette 的 httpx 棄用警告仍在，下一次更新依賴評估 httpx2，沒有隱藏警告。 | 20b2f10、3eb6d60 |
+
+### 驗證紀錄
+
+- F1：先跑 `python -m pytest -q -k 'restricted_admin or absolute_expiry' --tb=short`，4 passed。另將 backend/src、tests、pyproject.toml 複製到 D 槽隔離目錄，只刪 api.py 中的 `(user.restricted and not limited) or `，執行 `python -m pytest -q -k restricted_admin_permissions --tb=short`，1 failed，GET /users 回 200 而預期 403。已還原副本，正式程式保留防護。
+- F2：在 D 槽本機 clone 以 Windows PowerShell 5.1.26100.9818 實跑。初跑發現 Pyright 選錯 Python，再跑發現缺 libpq 路徑。修正後快轉同一副本至 2c95ac0 重跑，保留已下載的開發依賴，wheel 另建全新 venv。
+- Alembic downgrade base → upgrade head → downgrade -1 → upgrade head 成功，current 為 001 (head)。Ruff、格式、Pyright、pip check、兩份 pip-audit、wheel 建置與獨立安裝 ready 檢查均通過。pytest 21 passed、1 warning，行 97.38%、分支 89.47%。npm ci、audit（0 vulnerabilities）、lint、tsc、Vitest（11 passed，行及分支 100%）、build 成功。無放寬門檻。
+- U3、U4 已補驗（8ba5cac、2c95ac0）。實際 loopback 8000/metrics 回 404，9100/metrics 無 token、錯誤 token、正確 token 依序回 401、401、200，內容含 http_requests_total。隔離 Chrome 完成登入、強制改密碼、重登、新增帳號及登出，360／768／1280px 無水平溢出。Get-FileHash 比對重產的兩張 PNG 與 docs/screenshots 對應檔案，兩組 SHA-256 分別一致。結束後三個測試埠均無監聽。
+- U1、U2 仍未驗證。主 repo 未設定 remote，未 push、沒有 GitHub Actions 紀錄，Ubuntu、PostgreSQL service container 和 Docker 尚未實跑。驗證副本僅從本機目錄 clone。
+- 下一步等待使用者確認進入 M2，依報告安排在 M2 一起複驗。
