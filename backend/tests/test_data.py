@@ -276,3 +276,40 @@ def test_two_demos(tmp_path, monkeypatch):
         groups.append({o["order_no"]: o["id"] for o in data["orders"]})
     assert len(groups) == 2 and groups[0].keys() == groups[1].keys()
     assert set(groups[0].values()).isdisjoint(groups[1].values())
+
+
+def test_import_retry_key(shop):
+    b, _, _ = shop
+    path = base + "/imports?kind=customers&fmt=csv&request_id=" + str(uuid4())
+
+    def post(raw):
+        return b.post(
+            path, content=raw, headers={"content-type": "application/octet-stream"}
+        )
+
+    raw = b"code,name\nA,Sample"
+    first = post(raw)
+    assert first.status_code == 202 and post(raw).json() == first.json()
+    assert post(raw + b"2").status_code == 409
+    result = ready(b, "/jobs/" + first.json()["id"])
+    assert result["count"] == 1
+
+
+def test_quality_snapshot(shop):
+    b, refs, ids = shop
+    o = prepare(b, refs, ids["jim"])
+    send(b, "/inspections", sample(o, "NG"))
+    action(b, action(b, o, "return", reason="bad"), "cancel", reason="stop")
+    assigned = action(b, create(b, refs, "WO-GOOD"), "assign", assignee_id=ids["jim"])
+    waiting = action(b, action(b, assigned, "start"), "submit")
+    send(b, "/inspections", sample(waiting))
+    path = period(b, station_id=refs["station_id"])
+    result = ready(b, path)
+    assert result["summary"][0]["yield_pct"] == 50
+    assert result["products"][0]["ng"] == result["stations"][0]["ng"] == 1
+    send(b, "/inspections", sample(waiting))
+    assert get(b, path)["result"] == result
+    assert b.get(base + path + "/csv/details").content == reports.export(
+        result["details"]
+    )
+    assert ready(b, period(b))["summary"][0]["yield_pct"] == 66.67

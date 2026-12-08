@@ -17,19 +17,26 @@ Category = Literal["products", "stations", "customers", "orders"]
 
 def enqueue(c, u, kind, key, params, upload=None):
     allow(u, Manager)
-    return one(
-        c,
-        """insert into jobs(tenant_id,user_id,kind,dedupe,input,upload)
+    result = (
+        c.execute(
+            text("""insert into jobs(tenant_id,user_id,kind,dedupe,input,upload)
     values(:t,:uid,:kind,:key,cast(:params as jsonb),:upload)
     on conflict(tenant_id,user_id,kind,dedupe) do update set dedupe=excluded.dedupe
-    where jobs.input=excluded.input returning id,state""",
-        t=u.tenant_id,
-        uid=u.id,
-        kind=kind,
-        key=key,
-        params=json.dumps(params),
-        upload=upload,
+    where jobs.input=excluded.input and jobs.expires>clock_timestamp() returning id,state"""),
+            {
+                "t": u.tenant_id,
+                "uid": u.id,
+                "kind": kind,
+                "key": key,
+                "params": json.dumps(params),
+                "upload": upload,
+            },
+        )
+        .mappings()
+        .first()
     )
+    require(result is not None)
+    return result
 
 
 def owned(c, u, jid, lock=False):
@@ -53,12 +60,18 @@ def register(app, authorized):
         request: Request,
         kind: Category,
         fmt: Literal["csv", "xlsx"],
+        request_id: UUID | None = None,
         data: bytes = Body(media_type="application/octet-stream"),
     ):
         with authorized(request, business=True) as (c, u):
             digest = sha256(data).hexdigest()
             return enqueue(
-                c, u, kind, fmt + digest, {"fmt": fmt, "digest": digest}, data
+                c,
+                u,
+                kind,
+                str(request_id) if request_id else fmt + digest,
+                {"fmt": fmt, "digest": digest},
+                data,
             )
 
     @app.post(prefix + "/reports", status_code=202)

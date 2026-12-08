@@ -28,7 +28,7 @@ def strings(node):
 
 def workbook(data):
     shared = []
-    sheet = None
+    sheets = []
     book = False
     budget = MAX_EXPANDED
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -62,11 +62,9 @@ def workbook(data):
             elif name == "xl/sharedstrings.xml":
                 shared = [strings(x) for x in root.findall("{*}si")]
             elif re.fullmatch("xl/worksheets/[^/]+.xml", name):
-                check(sheet is None)
-                sheet = root
-    check(book and sheet is not None)
-    if sheet is None:
-        raise ValueError
+                sheets.append(root)
+    check(book and len(sheets) == 1)
+    sheet = sheets[0]
     remaining = MAX_EXPANDED
     previous = 0
     for row in sheet.iterfind("./{*}sheetData/{*}row"):

@@ -89,7 +89,16 @@ export default function DataCenter({
         const file = fields.get("file") as File;
         const fmt = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
         set(
-          await call<Job>("imports?kind=" + kind + "&fmt=" + fmt, "POST", file),
+          await call<Job>(
+            "imports?kind=" +
+              kind +
+              "&fmt=" +
+              fmt +
+              "&request_id=" +
+              crypto.randomUUID(),
+            "POST",
+            file,
+          ),
         );
       }
     });
