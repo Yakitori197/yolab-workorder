@@ -1,0 +1,83 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+psycopg://wo_app:ci-app@127.0.0.1:5432/yolab_workorder_test
+      MIGRATION_URL: postgresql+psycopg://wo_owner:ci-owner@127.0.0.1:5432/yolab_workorder_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Create disposable roles and database
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE wo_owner LOGIN NOBYPASSRLS PASSWORD 'ci-owner';
+          CREATE ROLE wo_app LOGIN NOBYPASSRLS PASSWORD 'ci-app';
+          CREATE DATABASE yolab_workorder_test OWNER wo_owner;
+          SQL
+      - run: python -m pip install --require-hashes -r requirements-dev.lock
+      - run: python -m pip check
+      - run: python -m pip_audit --require-hashes --disable-pip -r requirements.lock
+      - run: python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
+      - run: python -m ruff check .
+      - run: python -m ruff format --check .
+      - run: python -m pyright
+      - run: python -m alembic upgrade head
+      - run: python -m alembic downgrade -1
+      - run: python -m alembic upgrade head
+      - run: python -m pytest -q --cov --cov-report=json:coverage.json
+      - run: python check_coverage.py
+      - run: python -m build --wheel --no-isolation
+      - name: Install wheel in isolated environment
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/python" -m pip install --require-hashes -r requirements.lock
+          "$RUNNER_TEMP/smoke/bin/python" -m pip install --no-deps dist/*.whl
+          "$RUNNER_TEMP/smoke/bin/python" -m pip check
+          "$RUNNER_TEMP/smoke/bin/python" -c 'from yolab_workorder.api import ready; assert ready()["ready"]'
+  portable:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.14.0'
+      - run: python scripts/check_shell.py
+      - run: npm ci
+        working-directory: frontend
+      - run: npm audit --audit-level=low
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run typecheck
+        working-directory: frontend
+      - run: npm run coverage
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
