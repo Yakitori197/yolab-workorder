@@ -30,7 +30,9 @@ env.update(
     npm_config_cache=str(tools / "npm"),
 )
 node = Path("C:/Program Files/nodejs")
-env["PATH"] = os.pathsep.join([str(root / ".venv/Scripts"), str(node), env["PATH"]])
+env["PATH"] = os.pathsep.join(
+    [str(root / ".venv/Scripts"), str(node), "D:/tools/pgsql/bin", env["PATH"]]
+)
 
 
 def run(*args, cwd=backend, settings=env):
