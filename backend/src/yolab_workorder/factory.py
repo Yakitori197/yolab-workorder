@@ -478,7 +478,10 @@ def register(app: FastAPI, authorized, engine: Engine):
         with authorized(request, admin=True) as (c, u):
             return rows(
                 c,
-                """select a.*,u.login as actor_login from audit_log a left join users u on u.tenant_id=:t and 'user:'||u.id::text=a.actor
+                """select a.*,u.login as actor_login,subject.login as target_login
+            from audit_log a
+            left join users u on u.tenant_id=a.tenant_id and 'user:'||u.id::text=a.actor
+            left join users subject on a.entity='users' and subject.tenant_id=a.tenant_id and subject.id=a.target
             where a.tenant_id=:t order by at desc,a.id limit 100 offset :offset""",
                 t=u.tenant_id,
                 offset=max(0, offset),

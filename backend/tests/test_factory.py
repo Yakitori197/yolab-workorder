@@ -509,3 +509,61 @@ def test_locked_replay(shop):
             wait_for_blocked_requests(c, 2)
         assert first.result() == second.result()
     assert len(get(b, "/orders/" + o["id"])["inspections"]) == 1
+
+
+def test_audit_every_entity(shop):
+    b, _, ids = shop
+    actor = "user:" + get(b, "/me")["id"]
+
+    def audited(response, entity, who=actor):
+        assert response.is_success
+        matches = [
+            row
+            for row in get(b, "/audit")
+            if row["entity"] == entity
+            and row["request_id"] == response.headers["x-request-id"]
+        ]
+        assert len(matches) == 1, entity
+        row = matches[0]
+        assert row["actor"] == who and row["target"] == row["after_data"]["id"]
+        assert row["before_data"] != row["after_data"]
+        assert (
+            row["target_login"] == "newuser"
+            if entity == "users"
+            else row["target_login"] is None
+        )
+        return row["target"]
+
+    refs = {}
+    for kind, field in factory.kinds.items():
+        response = b.put(base + "/masters/" + kind, json={"code": "CD", "name": kind})
+        refs[field] = audited(response, kind)
+        assert refs[field] == response.json()["id"]
+    audited(
+        b.post(base + "/users", json={"login": "newuser", "role": "operator"}), "users"
+    )
+    created = b.post(
+        base + "/orders",
+        json={
+            **refs,
+            "order_no": "A-1",
+            "quantity": 1,
+            "due_at": "2027-01-01T00:00:00Z",
+        },
+    )
+    assert audited(created, "work_orders") == created.json()["id"]
+    event_id = audited(created, "order_events")
+    assert get(b, "/orders/" + created.json()["id"])["events"][0]["id"] == event_id
+    assigned = action(b, created.json(), "assign", assignee_id=ids["jim"])
+    waiting = action(b, action(b, assigned, "start"), "submit")
+    key = b.post(base + "/keys/rotate")
+    kid = audited(key, "api_keys")
+    inspection = browser().post(
+        base + "/aoi/inspections",
+        json=stamp(sample(waiting)),
+        headers={"Authorization": "Bearer " + key.json()["token"]},
+    )
+    assert audited(inspection, "inspections", "key:" + kid) == inspection.json()["id"]
+    for row in get(b, "/audit"):
+        for data in (row["before_data"], row["after_data"]):
+            assert {"digest", "password_hash", "fingerprint"}.isdisjoint(data or {})

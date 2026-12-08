@@ -239,6 +239,12 @@ it("rotates only after confirmation, clears the secret and pages through audit r
   await click("上一頁");
   expect(screen.getAllByText(/products \/ edit/)).toHaveLength(100);
 });
+it("identifies the affected account separately from the actor", async () => {
+  await start([db, [{ id: 1, actor_login: "chief", entity: "users", at: now,
+    action: "insert", target_login: "operator07", target: "user-id" }]]);
+  await click("稽核");
+  expect(screen.getByText("operator07 · user-id")).toBeTruthy();
+});
 it("retries a failed load and hides actions for operators", async () => {
   await start([409, db, detail("running")], "operator");
   expect(screen.getByRole("alert").textContent).toContain("更新紀錄");

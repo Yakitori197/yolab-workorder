@@ -32,6 +32,7 @@ type Log = {
   action: string;
   entity: string;
   target: string;
+  target_login: string | null;
   before_data: unknown;
   after_data: unknown;
 };
@@ -675,7 +676,7 @@ export default function Factory({ role, t, call, run }: Props) {
                 {time(x.at)} · {x.actor_login ?? x.actor} · {x.entity} /{" "}
                 {x.action}
               </summary>
-              <small>{x.target}</small>
+              <small>{x.target_login ? `${x.target_login} · ${x.target}` : x.target}</small>
               <pre>
                 {JSON.stringify(
                   { before: x.before_data, after: x.after_data },
