@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M0-r1 已修正，M1 初驗有條件通過，修正見文末「M1 驗收回覆」，重跑請見「驗收重跑（M1 修訂版）」。M2–M4 未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 核心待驗收。最新重跑指令在文末「M2 核心交接」。M3、M4 尚未開始。
 
 ## 目標與版本
 
@@ -239,4 +239,48 @@ Claude Code 的 yolab-workorder-驗收-M1-2026-12-08.md 對 m1-skeleton（9b825d
 - Alembic downgrade base → upgrade head → downgrade -1 → upgrade head 成功，current 為 001 (head)。Ruff、格式、Pyright、pip check、兩份 pip-audit、wheel 建置與獨立安裝 ready 檢查均通過。pytest 21 passed、1 warning，行 97.38%、分支 89.47%。npm ci、audit（0 vulnerabilities）、lint、tsc、Vitest（11 passed，行及分支 100%）、build 成功。無放寬門檻。
 - U3、U4 已補驗（8ba5cac、2c95ac0）。實際 loopback 8000/metrics 回 404，9100/metrics 無 token、錯誤 token、正確 token 依序回 401、401、200，內容含 http_requests_total。隔離 Chrome 完成登入、強制改密碼、重登、新增帳號及登出，360／768／1280px 無水平溢出。Get-FileHash 比對重產的兩張 PNG 與 docs/screenshots 對應檔案，兩組 SHA-256 分別一致。結束後三個測試埠均無監聽。
 - U1、U2 仍未驗證。主 repo 未設定 remote，未 push、沒有 GitHub Actions 紀錄，Ubuntu、PostgreSQL service container 和 Docker 尚未實跑。驗證副本僅從本機目錄 clone。
-- 下一步等待使用者確認進入 M2，依報告安排在 M2 一起複驗。
+- 追加複驗確認 M1 通過，使用者已指示進入 M2。
+
+## M2 核心交接｜2026-12-08
+
+M2 本機 main 的最後提交以 `m2-core` 固定。基底為 `m1-review-1`（f30a4d9）。本輪開始時最新報告為 D:/case/GITHUB DOCS/yolab-workorder-驗收-M1-2026-12-08.md。其後段已複查 F1、F2、S1–S6，未提出新問題。上輪逐項回覆見「M1 驗收回覆」。本輪依報告同步更新 EXPECTED_HEAD 並保留前後端行 90%、分支 80% 門檻。
+
+| 提交 | 範圍與證據 |
+| --- | --- |
+| 0e1348b | Alembic 002、api.py、factory.py、tests/test_factory.py。涵蓋主檔、派工、狀態、品檢、金鑰、稽核與權限。M1 的 test_identity.py 僅把新外鍵關聯表列入專用測試庫的清理清單，避免 TRUNCATE 被外鍵拒絕。未改舊斷言或放寬門檻。 |
+| e2cef42 | Factory.tsx、factory.css、Factory.test.tsx、App.tsx 與 frontend/e2e/factory.mjs。沿用 M1 登入頁，登入後點「工單工作台」。中英文切換、列表搜尋、狀態篩選、逾期標示、主檔引用數、手動品檢、金鑰及稽核。 |
+
+### 操作與 API 邊界
+
+下列路徑均在 /api/v1。API 啟動後從 /docs 或 /openapi.json 核對契約。人員沿用 M1 Cookie、Origin 和 X-CSRF-Token，禁止以 body 指定租戶。
+
+1. 管理者從帳號頁建立作業員，再進入工作台。管理者或主管用 PUT /masters/{kind} 維護 products、stations、customers，代碼為租戶內唯一鍵，同代碼更新名稱與啟用狀態。停用保留既有關聯。GET /factory 回傳可讀的工單、主檔及可派工清單。作業員只看本人派工，品檢員可看待檢與本人曾人工檢驗的單。
+2. POST /orders 建單，PUT /orders/{id} 只改待開工單。GET /orders/{id} 含歷程與品檢。POST /orders/{id}/actions 傳 version 與 action，assign 附 assignee_id，start 開工或重工，submit 送檢，complete 完成，return、cancel 必填 reason。工單列鎖配合版本檢查。取消只限待開工或退回，既有 NG 及歷程保留。M3 準時率才排除取消單。
+3. 人工 POST /inspections 採資料庫接收時間。機器 POST /aoi/inspections 只認 Bearer 金鑰，body 見 PLAN.md 範例，請替換成實際單號、輪次、唯一 event_id 及當輪送檢後的含時區時間。AOI_MAX_FUTURE_SECONDS 預設 120。每筆是一個抽檢事件，NG 必填 defect_code，OK 禁填。良率按全部輪次 OK 次數除以抽檢次數，零筆顯示破折號。只有當輪有紀錄且全 OK 才能完工，有 NG 要填原因退回。
+4. 管理者 GET /keys 只看金鑰前綴與期限。POST /keys/rotate 僅回傳一次原文，請在離開頁面前交給授權設備，資料庫只存前綴與 SHA-256 摘要。只保留上一把最多 10 分鐘，重複輪替會立即淘汰更早的金鑰。POST /keys/revoke 立即撤銷整組，無法單獨撤銷共用同把金鑰的某台設備。上傳先驗權才處理重送，依公司、來源、事件 ID 去重，相同內容回原 ID，改動內容回 409。機器上傳與換鑰分別取得同租戶共享與排他交易鎖。
+5. GET /audit?offset=0 僅管理者可讀，每頁最多 100 筆。資料庫觸發器在原交易追加帳號、主檔、工單、事件、金鑰及品檢變更。可用 request_id 對照 HTTP 回應標頭。密碼雜湊、金鑰摘要、事件指紋等不進差異欄。退回或取消的自由文字保留於工單歷程。wo_app 不具稽核寫入、改刪或清空權限。CLI 初始化記為 provisioning。
+
+### 重跑與環境
+
+沿用上文「本機環境與啟停」。PostgreSQL 17.12 只聽 127.0.0.1:5432。D 槽專案的開發庫 yolab_workorder 本次僅執行 upgrade head，由 001 至 002，ready() 成功。驗收以 wo_owner 遷移、wo_app 執行應用。scripts/verify.py 自行讀取 repo 外的本機連線檔。請在 D 槽乾淨副本根目錄使用 Windows PowerShell 5.1，確定無其他驗收佔用同一庫。下列第一個 Python 指令會清空專用 yolab_workorder_test，請勿套用到其他資料庫。
+
+```powershell
+git rev-parse HEAD m2-core
+powershell.exe -NoProfile -Command 'python scripts/verify.py --reset-test-db; exit $LASTEXITCODE'
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed' }
+powershell.exe -NoProfile -Command 'python scripts/verify.py --browser; exit $LASTEXITCODE'
+if ($LASTEXITCODE -ne 0) { throw 'Browser smoke failed' }
+git diff --check m1-review-1 m2-core
+git status --porcelain
+```
+
+--browser 需 Chrome 與空閒埠 8000、9100、5173。以全新隨機測試公司執行，檢查金鑰及帳密不應出現在截圖。重產圖在 frontend/test-results，時間依執行時刻變動。人工操作可依「人工操作（開發庫）」啟動兩個終端。
+
+### 實跑結果與限制
+
+- 在 D:/tools/yolab-workorder/m1-check-r1 既有本機 clone 快轉至 e2cef42，工作目錄乾淨，Windows PowerShell 5.1 執行上方兩個 verify.py 命令，整體退出碼 0。後端使用雜湊鎖檔、沿用開發 venv，另建全新 venv 安裝 wheel。兩份 pip-audit 均 No known vulnerabilities found，pip check、Ruff、格式檢查（12 檔）、Pyright（0 errors）及 wheel ready 通過。Alembic downgrade base → upgrade head → downgrade -1 → upgrade head，current 為 002 (head)。
+- pytest 28 passed，行 98.30%、分支 91.67%。仍有一則 Starlette TestClient 的 httpx 棄用警告。新增案例涵蓋每個狀態禁止的操作、越權、錯租戶 ID 和外鍵、退回重檢、取消保留 NG、本人歷史讀取、金鑰交接與撤銷、相同事件並發及結案競爭。10 分鐘期限以 DB 時間差和將舊鍵期限設至當下測試，未等待實際 10 分鐘。時間容差在固定時間點測 119／120／121 秒及零容差。
+- npm ci、npm audit --audit-level=low（0 vulnerabilities）、ESLint、tsc、Vitest 16 passed、Vite build 通過。前端行 100%、分支 98%（coverage/clover.xml 的 212/212、196/200）。實機 Chrome 首跑發現主檔選單標籤定位失敗，已加明確 aria-label，保留原重跑斷言。
+- Chrome 使用測試管理者建三種主檔、建立並派工、送檢。360px 人工 OK，機器上傳一次 NG 後重送相同事件得到相同 ID。退回並重工再 OK，工單完成，顯示 2/3（66.67%）。撤銷後同筆重送回 401，稽核頁可查。跨角色及跨租戶負面案例另由 pytest 驗證。實際圖見 [手機品檢](screenshots/m2-inspection.png)、[工單列表](screenshots/m2-orders.png)、[重工歷程](screenshots/m2-history.png)。
+- M2 的工作台一次載入可見工單和主檔，搜尋在瀏覽器進行，外部 AOI 寫入後需按「更新紀錄」。尚未做大量資料壓測。交期輸入及畫面時間使用瀏覽器本機時區，M3 報表分日另按公司時區。M2 僅顯示單張工單的抽檢良率。
+- 無 GitHub remote、未 push 或部署、未觀察到 GitHub Actions。Ubuntu、PostgreSQL service container、Docker 映像、離線 smoke 未驗證。本次以 HTTP 模擬設備，無真實硬體。待 Claude Code 驗收 M2 及使用者確認繼續，再進 M3 的匯入、報表、CSV、合成資料及 AOI 模擬腳本。
