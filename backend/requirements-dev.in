@@ -1,0 +1,10 @@
+-r requirements.in
+pytest
+pytest-cov
+httpx
+ruff
+pyright
+pip-audit
+build
+hatchling
+pip

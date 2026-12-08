@@ -1,0 +1,287 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from yolab_workorder import api, cli, server
+from yolab_workorder.identity import hasher, production, scope
+
+owner = create_engine(os.environ["MIGRATION_URL"])
+base = "/api/v1"
+pw = "Ceramic-lot-0457"
+
+
+def browser():
+    return TestClient(api.app, headers={"origin": api.origin})
+
+
+def login(client, company="alpha", name="chief", password=pw):
+    response = client.post(
+        base + "/login", json={"company": company, "login": name, "password": password}
+    )
+    if response.status_code == 200:
+        client.headers["x-csrf-token"] = response.json()["csrf"]
+    return response
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    assert os.getenv("APP_ENV") == "test"
+    assert owner.url.database == api.engine.url.database == "yolab_workorder_test"
+    with owner.begin() as c:
+        assert c.scalar(text("select current_database()")) == "yolab_workorder_test"
+        c.execute(text("truncate tenants,users,sessions,login_limits,demo_marker"))
+        t = c.scalar(
+            text("insert into tenants(slug,name) values('alpha','Alpha') returning id")
+        )
+        c.execute(
+            text(
+                "insert into users(tenant_id,login,role,password_hash,must_change_password) values(:t,'chief','admin',:h,false)"
+            ),
+            {"t": t, "h": hasher.hash(pw)},
+        )
+    return t
+
+
+def admin():
+    b = browser()
+    assert login(b).status_code == 200
+    return b
+
+
+def test_isolation(clean, capsys):
+    cli.main(["create-tenant", "--slug", "beta", "--admin", "chief"])
+    other = browser()
+    result = login(other, "beta", "chief", capsys.readouterr().out.strip())
+    assert result.status_code == 200
+    oid = result.json()["id"]
+    b = admin()
+    rows = b.get(base + "/users").json()
+    assert len(rows) == 1 and oid != rows[0]["id"]
+    assert (
+        b.patch(
+            base + "/users/" + oid, json={"role": "operator", "active": False}
+        ).status_code
+        == 404
+    )
+    assert b.post(base + "/users/" + oid + "/reset").status_code == 404
+    assert (
+        b.post(
+            base + "/users",
+            json={"login": "evil", "tenant_id": str(clean), "role": "admin"},
+        ).status_code
+        == 422
+    )
+    assert other.get(base + "/me").json()["role"] == "admin"
+    with owner.connect() as c:
+        beta = c.scalar(text("select id from tenants where slug='beta'"))
+    with api.engine.connect() as c:
+        with c.begin():
+            assert not c.scalar(
+                text(
+                    "select rolsuper or rolbypassrls from pg_roles where rolname=current_user"
+                )
+            )
+            assert c.scalar(text("select count(*) from users")) == 0
+            scope(c, clean)
+            assert c.scalar(text("select count(*) from users")) == 1
+            assert c.scalar(text("select count(*) from sessions")) == 1
+            assert (
+                c.execute(
+                    text("update users set active=false where id=:id"), {"id": oid}
+                ).rowcount
+                == 0
+            )
+        with c.begin():
+            assert c.scalar(text("select count(*) from users")) == 0
+        with pytest.raises(DBAPIError, match="row-level security"), c.begin():
+            scope(c, clean)
+            c.execute(
+                text(
+                    "insert into users(tenant_id,login,role,password_hash,must_change_password) values(:t,'bad','admin','x',false)"
+                ),
+                {"t": beta},
+            )
+        with pytest.raises(IntegrityError), c.begin():
+            scope(c, clean)
+            c.execute(
+                text(
+                    "insert into sessions(tenant_id,user_id,digest,restricted,expires_at) values(:t,:u,'invalid',false,now())"
+                ),
+                {"t": clean, "u": oid},
+            )
+
+
+@pytest.mark.parametrize("role", ["operator", "inspector", "supervisor"])
+def test_rbac(role):
+    b = admin()
+    account = {"login": "worker", "role": role}
+    temp = b.post(base + "/users", json=account).json()["temporary"]
+    assert b.post(base + "/users", json=account).status_code == 409
+    uid = b.get(base + "/users").json()[1]["id"]
+    u = browser()
+    assert login(u, name="worker", password=temp).json()["restricted"]
+    assert u.get(base + "/users").status_code == 403
+    assert (
+        u.post(base + "/password", json={"password": "password1234"}).status_code == 422
+    )
+    assert u.post(base + "/password", json={"password": pw}).status_code == 200
+    assert u.get(base + "/me").status_code == 401
+    assert login(u, name="worker").status_code == 200
+    assert u.get(base + "/users").status_code == 403
+    assert u.post(base + "/users", json=account).status_code == 403
+    assert (
+        u.patch(
+            base + "/users/" + uid, json={"role": "admin", "active": True}
+        ).status_code
+        == 403
+    )
+    assert u.post(base + "/users/" + uid + "/reset").status_code == 403
+    assert (
+        b.patch(
+            base + "/users/" + uid, json={"role": "admin", "active": True}
+        ).status_code
+        == 200
+    )
+    assert u.get(base + "/me").status_code == 401
+    assert login(u, name="worker").json()["role"] == "admin"
+    assert (
+        b.patch(
+            base + "/users/" + uid, json={"role": "admin", "active": False}
+        ).status_code
+        == 200
+    )
+    assert u.get(base + "/me").status_code == 401
+    assert login(u, name="worker").status_code == 401
+
+
+def test_sessions():
+    b = admin()
+    uid = b.get(base + "/me").json()["id"]
+    assert (
+        b.patch(
+            base + "/users/" + uid, json={"role": "operator", "active": True}
+        ).status_code
+        == 409
+    )
+    assert (
+        b.post(base + "/logout", headers={"origin": "https://bad.test"}).status_code
+        == 403
+    )
+    assert b.post(base + "/logout", headers={"x-csrf-token": "bad"}).status_code == 403
+    assert (
+        b.post(base + "/password", json={"current": "bad", "password": pw}).status_code
+        == 403
+    )
+    assert (
+        b.post(
+            base + "/password",
+            json={"current": pw, "password": "different-valid-password"},
+        ).status_code
+        == 200
+    )
+    assert b.get(base + "/me").status_code == 401
+    assert login(b, password="different-valid-password").status_code == 200
+    assert b.post(base + "/logout").status_code == 200
+    assert b.get(base + "/me").status_code == 401
+    assert "wo_session" not in b.cookies
+
+
+def test_reset_and_race():
+    b = admin()
+    uid = b.get(base + "/me").json()["id"]
+    temp = b.post(base + "/users/" + uid + "/reset").json()["temporary"]
+    assert b.get(base + "/me").status_code == 401
+    with ThreadPoolExecutor(2) as pool:
+        results = list(
+            pool.map(lambda _: login(browser(), password=temp).status_code, range(2))
+        )
+    assert sorted(results) == [200, 401]
+
+
+def test_expiry():
+    b = admin()
+    temp = b.post(base + "/users", json={"login": "expired", "role": "admin"}).json()[
+        "temporary"
+    ]
+    with owner.begin() as c:
+        c.execute(
+            text(
+                "update users set temporary_expires_at=now()-interval '16 minutes' where must_change_password"
+            )
+        )
+        c.execute(text("update sessions set last_seen=now()-interval '31 minutes'"))
+    assert login(browser(), name="expired", password=temp).status_code == 401
+    assert b.get(base + "/me").status_code == 401
+
+
+def test_limits():
+    b = browser()
+    assert login(TestClient(api.app)).status_code == 403
+    for _ in range(5):
+        assert login(b, password="bad").status_code == 401
+    assert login(b).status_code == 429
+    assert login(b, "missing").status_code == 401
+    with owner.begin() as c:
+        c.execute(text("update login_limits set attempts=30"))
+    assert login(b, name="fresh").status_code == 429
+
+
+def test_demo(tmp_path, monkeypatch):
+    args = ["seed-demo", "--directory", str(tmp_path)]
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    with pytest.raises(RuntimeError):
+        cli.main(args)
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with pytest.raises(RuntimeError):
+        cli.main(args)
+    with owner.begin() as c:
+        c.execute(text("insert into demo_marker values(true)"))
+    cli.main(args)
+    path = tmp_path / "demo-credentials.txt"
+    first = path.read_text()
+    cli.main(args)
+    assert first == path.read_text()
+    with owner.begin() as c:
+        c.execute(
+            text(
+                "update users set temporary_expires_at=now()-interval '20 minutes' where tenant_id=(select id from tenants where slug='demo')"
+            )
+        )
+    for row in first.splitlines():
+        company, user, password = row.split()
+        assert login(browser(), company, user, password).json()["restricted"] is False
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(RuntimeError, match="forbidden"):
+        cli.main(args)
+    monkeypatch.delenv("DEMO_MODE")
+    assert production()
+    with pytest.raises(RuntimeError):
+        cli.main(args)
+
+
+def test_health(monkeypatch):
+    b = browser()
+    assert b.get("/live").json() == {"live": True}
+    assert b.get("/ready").status_code == 200
+    assert b.get("/metrics").status_code == 404
+    assert base + "/users" in b.get("/openapi.json").json()["paths"]
+    m = TestClient(api.management)
+    monkeypatch.delenv("METRICS_TOKEN", raising=False)
+    assert m.get("/metrics").status_code == 404
+    calls = []
+    monkeypatch.setattr(server.uvicorn, "run", lambda *a, **k: calls.append(k))
+    server.serve()
+    assert len(calls) == 1
+    monkeypatch.setenv("METRICS_TOKEN", "fake-test-token")
+    assert m.get("/metrics").status_code == 401
+    assert (
+        m.get("/metrics", headers={"authorization": "Bearer wrong"}).status_code == 401
+    )
+    assert (
+        "http_requests_total"
+        in m.get("/metrics", headers={"authorization": "Bearer fake-test-token"}).text
+    )

@@ -1,0 +1,1 @@
+"""YoLab factory identity service."""

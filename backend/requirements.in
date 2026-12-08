@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+SQLAlchemy>=2,<3
+alembic
+psycopg[binary]
+argon2-cffi
+prometheus-client

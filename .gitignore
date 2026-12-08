@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage*
+.ruff_cache/
+node_modules/
+dist/
+coverage/
+.env*
+demo-credentials.txt
+*.log
+*.tsbuildinfo
+playwright-report/
+test-results/
+coverage.json
