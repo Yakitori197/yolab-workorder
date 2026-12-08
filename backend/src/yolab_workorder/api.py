@@ -14,6 +14,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from . import jobs
 from .body_limit import BodyLimit, configured_limit
 from .factory import register
 from .identity import (
@@ -31,7 +32,7 @@ from .identity import (
     weak,
 )
 
-EXPECTED_HEAD = "002"
+EXPECTED_HEAD = "003"
 prod = production()
 COOKIE = "__Host-wo_session" if prod else "wo_session"
 TRUSTED_PROXIES = tuple(
@@ -430,3 +431,4 @@ def reset(request: Request, uid: UUID):
 
 
 register(app, authorized, engine)
+jobs.register(app, authorized)

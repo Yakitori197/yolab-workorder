@@ -25,6 +25,10 @@ class BodyLimit:
         ):
             return await self.app(scope, receive, send)
 
+        upload = (
+            scope.get("method") == "POST" and scope["path"] == self.prefix + "/imports"
+        )
+        limit = 5 * 1024 * 1024 if upload else self.limit
         rejected = JSONResponse({"detail": "payload_too_large"}, 413)
         for name, raw in scope["headers"]:
             if name.lower() == b"content-length":
@@ -36,7 +40,7 @@ class BodyLimit:
                     return await JSONResponse({"detail": "invalid_input"}, 400)(
                         scope, receive, send
                     )
-                if declared > self.limit:
+                if declared > limit:
                     return await rejected(scope, receive, send)
 
         # Count bytes even for missing or understated Content-Length. Check before copying.
@@ -46,7 +50,7 @@ class BodyLimit:
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > self.limit:
+            if len(body) + len(chunk) > limit:
                 return await rejected(scope, receive, send)
             body.extend(chunk)
             if not message.get("more_body", False):

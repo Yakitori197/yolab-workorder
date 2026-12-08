@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from secrets import compare_digest, token_hex, token_urlsafe
 from typing import Annotated, Literal
 from uuid import UUID
@@ -105,18 +105,47 @@ def visible(u):
         where i.tenant_id=:t and i.order_id=o.id and i.user_id=:uid))"""
 
 
-def listing(c, u):
-    params = {"t": u.tenant_id, "uid": u.id}
+def listing(c, u, page, status, station, start, end, q):
+    require(1 <= page <= 1000000 and (not start or not end or start <= end), 422)
+    params = {
+        "t": u.tenant_id,
+        "uid": u.id,
+        "offset": (page - 1) * 25,
+        "status": status,
+        "station": station,
+        "start": start,
+        "end": end,
+        "q": q.strip().lower(),
+    }
+
     orders = rows(
         c,
         f"""select o.*,a.login as assignee,
         (select count(*) from inspections x where x.tenant_id=:t and x.order_id=o.id) as samples,
         (select count(*) from inspections x where x.tenant_id=:t and x.order_id=o.id and result='OK') as passed
         from work_orders o left join users a on a.tenant_id=:t and a.id=o.assignee_id
-        where o.tenant_id=:t and {visible(u)} order by created_at desc""",
+        join tenants tenant on tenant.id=:t
+        join products p on p.tenant_id=:t and p.id=o.product_id
+        join stations s on s.tenant_id=:t and s.id=o.station_id
+        where o.tenant_id=:t and {visible(u)}
+        and (:status='' or o.status=:status)
+        and (cast(:station as uuid) is null or o.station_id=cast(:station as uuid))
+        and (cast(:start as date) is null or o.due_at>=cast(:start as date)::timestamp at time zone tenant.timezone)
+        and (cast(:end as date) is null or o.due_at<(cast(:end as date)+1)::timestamp at time zone tenant.timezone)
+        and strpos(lower(o.order_no||' '||p.code||' '||s.code),:q)>0
+        order by o.created_at desc,o.id limit 26 offset :offset""",
         **params,
     )
-    data = {"orders": orders, "operators": []}
+    data = {
+        "orders": orders[:25],
+        "operators": [],
+        "page": page,
+        "more": len(orders) > 25,
+        "today": c.scalar(
+            text("select (now() at time zone timezone)::date from tenants where id=:t"),
+            params,
+        ),
+    }
     if u.role in Manager:
         data["operators"] = rows(
             c,
@@ -328,9 +357,17 @@ def register(app: FastAPI, authorized, engine: Engine):
     prefix = "/api/v1"
 
     @app.get(prefix + "/factory")
-    def factory(request: Request):
+    def factory(
+        request: Request,
+        page: int = 1,
+        status: str = "",
+        station: UUID | None = None,
+        start: date | None = None,
+        end: date | None = None,
+        q: str = "",
+    ):
         with authorized(request, business=True) as (c, u):
-            return listing(c, u)
+            return listing(c, u, page, status, station, start, end, q)
 
     @app.put(prefix + "/masters/{kind}")
     def master(request: Request, kind: Kind, body: Master):

@@ -35,7 +35,7 @@ def clean():
         assert c.scalar(text("select current_database()")) == "yolab_workorder_test"
         c.execute(
             text(
-                "truncate tenants,users,sessions,login_limits,demo_marker,products,stations,customers,work_orders,order_events,inspections,api_keys,audit_log"
+                "truncate jobs,tenants,users,sessions,login_limits,demo_marker,products,stations,customers,work_orders,order_events,inspections,api_keys,audit_log"
             )
         )
         t = c.scalar(
