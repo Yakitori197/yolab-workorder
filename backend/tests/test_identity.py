@@ -245,6 +245,14 @@ def test_demo(tmp_path, monkeypatch):
     first = path.read_text()
     cli.main(args)
     assert first == path.read_text()
+    with owner.connect() as c:
+        assert (
+            c.scalar(
+                text("""select count(*) from users where tenant_id=(select id from tenants where slug='demo')
+            and not must_change_password and temporary_expires_at is null and temporary_used_at is null""")
+            )
+            == 4
+        )
     with owner.begin() as c:
         c.execute(
             text(
@@ -352,3 +360,128 @@ def test_absolute_expiry(restricted, minutes):
         ).status_code
         == 401
     )
+
+
+def test_password_throttle():
+    first, second = admin(), admin()
+    payload = {"current": "nope", "password": "Test-alternative-428"}
+    for _ in range(5):
+        assert first.post(base + "/password", json=payload).status_code == 403
+    assert (
+        first.post(base + "/password", json={**payload, "current": pw}).status_code
+        == 429
+    )
+    assert first.get(base + "/me").status_code == 401
+    assert second.get(base + "/me").status_code == 200
+    with owner.begin() as c:
+        c.execute(text("update login_limits set started=now()-interval '16 minutes'"))
+    assert (
+        second.post(base + "/password", json={**payload, "current": pw}).status_code
+        == 200
+    )
+
+
+def test_password_policy():
+    b = admin()
+    for weak in ("PASSWORD12345", "my-ALPHA-secret", "my-Chief-secret"):
+        result = b.post(base + "/password", json={"current": pw, "password": weak})
+        assert result.status_code == 422 and result.json()["detail"] == "weak_password"
+
+
+def test_reads_do_not_wait_for_company_lock(clean):
+    b = admin()
+    with owner.begin() as c:
+        api.serialize(c, clean)
+        with ThreadPoolExecutor(1) as pool:
+            try:
+                for endpoint in ("/me", "/users"):
+                    assert (
+                        pool.submit(b.get, base + endpoint)
+                        .result(timeout=5)
+                        .status_code
+                        == 200
+                    )
+            finally:
+                c.rollback()
+
+
+def test_head_matches_migrations():
+    from pathlib import Path
+
+    from alembic.script import ScriptDirectory
+
+    directory = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
+    assert directory.get_heads() == [api.EXPECTED_HEAD]
+
+
+def test_proxy_trust(monkeypatch):
+    from ipaddress import ip_network
+
+    from yolab_workorder.identity import digest
+
+    b = TestClient(
+        api.app,
+        headers={
+            "origin": api.origin,
+            "X-Forwarded-For": "192.0.2.9, 203.0.113.4, 10.1.0.2",
+        },
+        client=("10.0.0.1", 123),
+    )
+
+    def expect_bucket(ip):
+        assert login(b, password="wrong").status_code == 401
+        with owner.begin() as c:
+            assert (
+                c.scalar(
+                    text("select attempts from login_limits where bucket=:b"),
+                    {"b": digest("ip:" + ip)},
+                )
+                == 1
+            )
+            c.execute(text("delete from login_limits"))
+
+    monkeypatch.setattr(api, "TRUSTED_PROXIES", ())
+    expect_bucket("10.0.0.1")
+    monkeypatch.setattr(api, "TRUSTED_PROXIES", (ip_network("10.0.0.0/8"),))
+    expect_bucket("203.0.113.4")
+    b.headers["X-Forwarded-For"] = "invalid"
+    expect_bucket("10.0.0.1")
+    monkeypatch.setattr(api, "TRUSTED_PROXIES", (ip_network("192.0.2.0/24"),))
+    b.headers["X-Forwarded-For"] = "192.0.2.1"
+    expect_bucket("10.0.0.1")
+
+
+def test_production_blocks_demo_import():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import yolab_workorder.api"],
+        cwd=Path(__file__).resolve().parents[1] / "src",
+        capture_output=True,
+        check=False,
+        env={
+            **os.environ,
+            "APP_ENV": "production",
+            "DEMO_MODE": "1",
+            "WEB_ORIGIN": "https://example.test",
+        },
+    )
+    assert result.returncode != 0 and b"Demo forbidden in production" in result.stderr
+
+
+def test_secure_cookie(monkeypatch):
+    monkeypatch.setattr(api, "prod", True)
+    monkeypatch.setattr(api, "COOKIE", "__Host-wo_session")
+    b = TestClient(
+        api.app, base_url="https://example.test", headers={"origin": api.origin}
+    )
+    cookie = login(b).headers["set-cookie"]
+    assert cookie.startswith("__Host-wo_session=")
+    assert all(
+        mark in cookie for mark in ("Secure", "HttpOnly", "SameSite=lax", "Path=/")
+    )
+    assert "Domain=" not in cookie
+    assert b.post(base + "/logout").status_code == 200
+    assert "__Host-wo_session" not in b.cookies

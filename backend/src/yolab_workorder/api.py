@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from contextlib import contextmanager
+from ipaddress import ip_address, ip_network
 from secrets import compare_digest, token_urlsafe
 from uuid import UUID, uuid4
 
@@ -18,7 +19,6 @@ from .identity import (
     Account,
     Change,
     Login,
-    common,
     create_user,
     digest,
     dummy,
@@ -26,9 +26,36 @@ from .identity import (
     production,
     scope,
     verify,
+    weak,
 )
 
+EXPECTED_HEAD = "001"
 prod = production()
+COOKIE = "__Host-wo_session" if prod else "wo_session"
+TRUSTED_PROXIES = tuple(
+    ip_network(value.strip())
+    for value in os.getenv("TRUSTED_PROXIES", "").split(",")
+    if value.strip()
+)
+
+
+def client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    if not TRUSTED_PROXIES:
+        return peer
+    try:
+        current = ip_address(peer)
+        for raw in reversed(
+            ",".join(request.headers.getlist("x-forwarded-for")).split(",")
+        ):
+            if not any(current in net for net in TRUSTED_PROXIES):
+                break
+            current = ip_address(raw.strip())
+        return str(current)
+    except ValueError:
+        return peer
+
+
 origin = (
     os.environ["WEB_ORIGIN"]
     if prod
@@ -97,7 +124,7 @@ def live():
 @app.get("/ready")
 def ready():
     with engine.connect() as c:
-        if c.scalar(text("select version_num from alembic_version")) != "001":
+        if c.scalar(text("select version_num from alembic_version")) != EXPECTED_HEAD:
             raise HTTPException(503)
     return {"ready": True}
 
@@ -134,13 +161,16 @@ def profile(user, token: str):
 
 @contextmanager
 def authorized(request: Request, *, admin=False, limited=False):
-    token = request.cookies.get("wo_session", "")
+    token = request.cookies.get(COOKIE, "")
     key = digest(token)
     with engine.begin() as c:
         tenant = c.scalar(text("select resolve_session(:k)"), {"k": key})
         if not tenant:
             raise HTTPException(401)
-        serialize(c, tenant)
+        if request.method == "GET":
+            scope(c, tenant)
+        else:
+            serialize(c, tenant)
         user = (
             c.execute(
                 text("""select u.id,u.login,u.role,u.password_hash,u.tenant_id,s.restricted
@@ -163,13 +193,24 @@ def authorized(request: Request, *, admin=False, limited=False):
                 raise HTTPException(403, "csrf")
         if (user.restricted and not limited) or (admin and user.role != "admin"):
             raise HTTPException(403)
-        c.execute(
-            text(
-                "update sessions set last_seen=clock_timestamp() where tenant_id=:t and digest=:k"
-            ),
+        if not c.scalar(
+            text("""update sessions set last_seen=clock_timestamp() where tenant_id=:t and digest=:k
+        and revoked_at is null and expires_at>clock_timestamp() returning true"""),
             {"t": tenant, "k": key},
-        )
+        ):
+            raise HTTPException(401)
         yield c, user
+
+
+def count_attempt(c: Connection, bucket: str):
+    return c.scalar(
+        text("""insert into login_limits as l values(:b,1,clock_timestamp())
+        on conflict(bucket) do update set
+        attempts=case when l.started<=now()-interval '15 minutes' then 1 else l.attempts+1 end,
+        started=case when l.started<=now()-interval '15 minutes' then now() else l.started end
+        returning attempts"""),
+        {"b": bucket},
+    )
 
 
 def attempt(c: Connection, body: Login, ip: str):
@@ -178,14 +219,7 @@ def attempt(c: Connection, body: Login, ip: str):
         (digest(f"account:{body.company}:{body.login}"), 5),
     ]
     for bucket, limit in buckets:
-        count = c.scalar(
-            text("""insert into login_limits as l values(:b,1,clock_timestamp())
-        on conflict(bucket) do update set
-        attempts=case when l.started<=now()-interval '15 minutes' then 1 else l.attempts+1 end,
-        started=case when l.started<=now()-interval '15 minutes' then now() else l.started end
-        returning attempts"""),
-            {"b": bucket},
-        )
+        count = count_attempt(c, bucket)
         if count > limit:
             return 429
     tenant = c.scalar(text("select resolve_company(:slug)"), {"slug": body.company})
@@ -234,18 +268,18 @@ def attempt(c: Connection, body: Login, ip: str):
 def login(request: Request, response: Response, body: Login):
     same_origin(request)
     with engine.begin() as c:
-        result = attempt(c, body, request.client.host if request.client else "unknown")
+        result = attempt(c, body, client_ip(request))
     if isinstance(result, int):
         raise HTTPException(result, "login_failed")
     token, data = result
-    response.set_cookie("wo_session", token, httponly=True, samesite="lax", secure=prod)
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=prod)
     return data
 
 
 @app.get(prefix + "/me")
 def me(request: Request):
     with authorized(request, limited=True) as (_, user):
-        return profile(user, request.cookies["wo_session"])
+        return profile(user, request.cookies[COOKIE])
 
 
 @app.post(prefix + "/logout")
@@ -255,9 +289,9 @@ def logout(request: Request, response: Response):
             text(
                 "update sessions set revoked_at=now() where tenant_id=:t and digest=:k"
             ),
-            {"t": user.tenant_id, "k": digest(request.cookies["wo_session"])},
+            {"t": user.tenant_id, "k": digest(request.cookies[COOKIE])},
         )
-    response.delete_cookie("wo_session")
+    response.delete_cookie(COOKIE, secure=prod, httponly=True, samesite="lax")
     return {"ok": True}
 
 
@@ -273,11 +307,25 @@ def revoke(c: Connection, t: UUID, uid: UUID):
 @app.post(prefix + "/password")
 def password(request: Request, body: Change):
     with authorized(request, limited=True) as (c, user):
-        if not user.restricted and not verify(user.password_hash, body.current or ""):
-            raise HTTPException(403)
+        bucket = digest(f"pwchange:{user.tenant_id}:{user.id}")
+        # Return errors normally here so the counter and revocation commit.
+        if not user.restricted:
+            if count_attempt(c, bucket) > 5:
+                c.execute(
+                    text(
+                        "update sessions set revoked_at=now() where tenant_id=:t and digest=:k"
+                    ),
+                    {"t": user.tenant_id, "k": digest(request.cookies[COOKIE])},
+                )
+                return JSONResponse({"detail": "password_rate_limit"}, 429)
+            if not verify(user.password_hash, body.current or ""):
+                return JSONResponse({"detail": "wrong_password"}, 403)
+        company = c.scalar(
+            text("select slug from tenants where id=:t"), {"t": user.tenant_id}
+        )
         if (
             len(body.password) < 12
-            or body.password.casefold() in common
+            or weak(body.password, company, user.login)
             or verify(user.password_hash, body.password)
         ):
             raise HTTPException(422, "weak_password")
@@ -285,6 +333,9 @@ def password(request: Request, body: Change):
             text("""update users set password_hash=:h,must_change_password=false,temporary_expires_at=null,
         temporary_used_at=null where tenant_id=:t and id=:id"""),
             {"h": hasher.hash(body.password), "t": user.tenant_id, "id": user.id},
+        )
+        c.execute(
+            text("update login_limits set attempts=0 where bucket=:b"), {"b": bucket}
         )
         revoke(c, user.tenant_id, user.id)
     return {"ok": True}

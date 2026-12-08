@@ -1,5 +1,6 @@
 import os
 from hashlib import sha256
+from importlib.resources import files
 from secrets import token_urlsafe
 from typing import Annotated, Literal
 
@@ -28,6 +29,24 @@ common = {
     "abcdefghijkl",
     "letmein123456",
 }
+
+
+blocked = frozenset(
+    files(__package__)
+    .joinpath("blocked.sha256")
+    .read_text(encoding="ascii")
+    .splitlines()
+)
+
+
+def weak(password: str, company: str, login: str) -> bool:
+    folded = password.casefold()
+    return (
+        folded in common
+        or digest(folded) in blocked
+        or company.casefold() in folded
+        or login.casefold() in folded
+    )
 
 
 class Form(BaseModel):
