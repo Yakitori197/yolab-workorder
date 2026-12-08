@@ -285,3 +285,70 @@ def test_health(monkeypatch):
         "http_requests_total"
         in m.get("/metrics", headers={"authorization": "Bearer fake-test-token"}).text
     )
+
+
+def restricted_admin():
+    a = admin()
+    temp = a.post(base + "/users", json={"login": "second", "role": "admin"}).json()[
+        "temporary"
+    ]
+    b = browser()
+    result = login(b, name="second", password=temp)
+    assert result.status_code == 200
+    assert result.json()["role"] == "admin" and result.json()["restricted"]
+    return b, a.get(base + "/me").json()["id"]
+
+
+def test_restricted_admin_permissions():
+    b, uid = restricted_admin()
+    assert b.get(base + "/me").json()["restricted"]
+    assert b.get(base + "/users").status_code == 403
+    assert (
+        b.post(
+            base + "/users", json={"login": "unexpected", "role": "operator"}
+        ).status_code
+        == 403
+    )
+    assert (
+        b.patch(
+            base + "/users/" + uid, json={"role": "operator", "active": True}
+        ).status_code
+        == 403
+    )
+    assert b.post(base + "/users/" + uid + "/reset").status_code == 403
+    assert b.post(base + "/password", json={"password": pw}).status_code == 200
+    assert b.get(base + "/me").status_code == 401
+    assert login(b, name="second").json()["restricted"] is False
+    assert b.get(base + "/users").status_code == 200
+
+
+def test_restricted_admin_logout():
+    b, _ = restricted_admin()
+    assert b.post(base + "/logout").status_code == 200
+    assert b.get(base + "/me").status_code == 401
+
+
+@pytest.mark.parametrize(("restricted", "minutes"), [(True, 5), (False, 720)])
+def test_absolute_expiry(restricted, minutes):
+    b = restricted_admin()[0] if restricted else admin()
+    with owner.begin() as c:
+        lifetime = c.scalar(
+            text(
+                "select extract(epoch from expires_at-last_seen) from sessions where restricted=:r"
+            ),
+            {"r": restricted},
+        )
+        assert abs(float(lifetime) - 60 * minutes) < 5
+        c.execute(
+            text(
+                "update sessions set expires_at=now()-interval '1 second',last_seen=now() where restricted=:r"
+            ),
+            {"r": restricted},
+        )
+    assert b.get(base + "/me").status_code == 401
+    assert (
+        b.post(
+            base + "/password", json={"password": "Some-other-secret-29"}
+        ).status_code
+        == 401
+    )
