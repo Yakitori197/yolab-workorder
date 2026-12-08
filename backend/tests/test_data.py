@@ -238,7 +238,7 @@ def test_files(shop, monkeypatch):
 
 
 def test_pages(shop):
-    b, refs, ids = shop
+    b, refs, _ = shop
     for n in range(26):
         create(b, refs, f"WORK-{n:03}")
     first = get(b, "/factory")
@@ -254,3 +254,25 @@ def test_pages(shop):
     assert not get(person("jim"), query)["orders"]
     assert not get(b, "/factory?end=2026-12-31")["orders"]
     get(b, "/factory?page=0", 422)
+
+
+def test_two_demos(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with owner.begin() as c:
+        c.execute(text("insert into demo_marker values(true)"))
+    args = ["seed-demo", "--directory", str(tmp_path)]
+    cli.main(args)
+    cli.main(args)
+    groups = []
+    for line in (tmp_path / "demo-credentials.txt").read_text().splitlines():
+        slug, name, password = line.split()
+        if name != "admin":
+            continue
+        b = browser()
+        assert login(b, slug, name, password).is_success
+        data = get(b, "/factory")
+        assert len(data["orders"]) == 6
+        assert all(x["name"].startswith(slug + " ") for x in data["products"])
+        groups.append({o["order_no"]: o["id"] for o in data["orders"]})
+    assert len(groups) == 2 and groups[0].keys() == groups[1].keys()
+    assert set(groups[0].values()).isdisjoint(groups[1].values())

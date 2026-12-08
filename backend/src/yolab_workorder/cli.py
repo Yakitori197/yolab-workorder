@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 from sqlalchemy import create_engine, text
 
+from .demo import populate
 from .identity import Account, Code, create_user, production
 
 
@@ -42,19 +43,24 @@ def main(args: list[str] | None = None):
                 if not path.is_file():
                     raise RuntimeError("Demo credentials unavailable")
                 return
-            tenant = c.scalar(
-                text(
-                    "insert into tenants(slug,name) values('demo','YoLab Demo') returning id"
+            entries = []
+            for slug, name in (("demo", "星禾試製"), ("demo-b", "澄月試製")):
+                tenant = c.scalar(
+                    text(
+                        "insert into tenants(slug,name) values(:slug,:name) returning id"
+                    ),
+                    {"slug": slug, "name": name},
                 )
-            )
-            with open(
-                path, "x", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)
-            ) as file:
                 for role in ("admin", "supervisor", "operator", "inspector"):
                     secret = create_user(
                         c, tenant, Account(login=role, role=role), seed=True
                     )
-                    file.write(f"demo {role} {secret}\n")
+                    entries.append(f"{slug} {role} {secret}\n")
+                populate(c, tenant, slug)
+            with open(
+                path, "x", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)
+            ) as file:
+                file.writelines(entries)
             return
     print(pw)
 
