@@ -123,3 +123,9 @@
 - Hatchling 建 wheel，乾淨環境安裝測試。Python 正式與開發依賴各鎖版本和雜湊，兩份皆跑 python -m pip_audit。npm ci 使用 package-lock，npm audit 包含開發依賴，最低 low。任何公告、稽核失敗或未能完成均阻擋。M4 加 E2E、Docker 建置及無外網 smoke，映像斷網檢查 /live 與無 DB 的 /ready，再於隔離內網測完整 Demo。
 - M4 以全新 clone 照抄雙語 README 的一鍵指令驗證，文件含問題、截圖、架構圖、權限、API 範例與限制。備份腳本僅接受帶標記的拋棄式 Demo 庫，停 web 與 worker、保持 db 就緒，先記各表筆數與排序內容摘要，再 pg_dump、驗證備份、清空測試庫、還原、逐表比對、重啟並查健康。備份失敗禁止清空，差異須非零退出。
 - 每次紀錄本機、CI 實跑及未驗證項目。遠端尚未獲准時只交付 workflow，實際 run 另待授權。
+
+### M2 驗收後續
+
+- M2 的 `/api/v1` 目前僅接受 JSON 業務資料，本文預設上限 64 KiB，啟動前以正整數 `API_MAX_BODY_BYTES` 指定位元組數。所有此路徑下的請求都檢查宣告長度與實際串流，避免更換 Content-Type 繞過。超限回 HTTP 413 及 `{"detail":"payload_too_large"}`。
+- M3 只為匯入上傳路由另設 5 MiB，保留其他路由原上限。M4 反向代理同步設定並驗證兩個邊界。
+- M3 工作台加入伺服器端分頁及狀態、工站、日期篩選。報表依公司時區分日，測試瀏覽器與公司跨日差異。新增遷移時同步更新 `EXPECTED_HEAD`，追蹤 Starlette TestClient 的 httpx 棄用警告並評估相容版本。

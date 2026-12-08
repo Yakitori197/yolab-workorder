@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 export async function factory(page, screenshots) {
+  const oversized = await fetch("http://127.0.0.1:8000/api/v1/aoi/inspections", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: " ".repeat(1024 * 1024),
+  });
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(await oversized.json(), { detail: "payload_too_large" });
+  console.log("Unauthenticated AOI body: 1 MiB rejected with 413");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const hit = async (name) => {
     await button(name).click();

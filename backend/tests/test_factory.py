@@ -1,9 +1,12 @@
+import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from time import monotonic, sleep
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
@@ -567,3 +570,48 @@ def test_audit_every_entity(shop):
     for row in get(b, "/audit"):
         for data in (row["before_data"], row["after_data"]):
             assert {"digest", "password_hash", "fingerprint"}.isdisjoint(data or {})
+
+
+@pytest.mark.parametrize("machine", [False, True], ids=["session", "aoi"])
+def test_body_limit(shop, machine):
+    b, refs, ids = shop
+    o = prepare(b, refs, ids["jim"])
+    headers = {"content-type": "application/json"}
+    if machine:
+        token = send(b, "/keys/rotate")["token"]
+        b = browser()
+        headers["authorization"] = "Bearer " + token
+    path = base + ("/aoi/inspections" if machine else "/inspections")
+    limit = api.configured_limit()
+
+    def payload(size):
+        data = sample(o)
+        return json.dumps(stamp(data) if machine else data).encode().ljust(size, b" ")
+
+    accepted = b.post(path, content=payload(limit), headers=headers)
+    assert accepted.status_code == 200
+    excess = payload(limit + 1)
+    oversized = b.post(path, content=excess, headers=headers)
+
+    async def chunks():
+        yield excess[:limit]
+        yield excess[limit:]
+
+    async def streamed():
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url=str(b.base_url),
+            headers=b.headers,
+            cookies=b.cookies,
+        ) as client:
+            return await client.post(path, headers=headers, content=chunks())
+
+    chunked = asyncio.run(streamed())
+    assert "content-length" not in chunked.request.headers
+    assert oversized.request.headers["content-length"] == str(limit + 1)
+    for response in (oversized, chunked):
+        assert response.status_code == 413
+        assert response.json() == {"detail": "payload_too_large"}
+        assert response.headers["x-request-id"]
+    assert len(get(shop[0], "/orders/" + o["id"])["inspections"]) == 1

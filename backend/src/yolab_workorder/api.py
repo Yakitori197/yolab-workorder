@@ -14,6 +14,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from .body_limit import BodyLimit, configured_limit
 from .factory import register
 from .identity import (
     Access,
@@ -68,6 +69,7 @@ engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
 app = FastAPI(title="YoLab Workorder")
 management = FastAPI(openapi_url=None)
 prefix = "/api/v1"
+app.add_middleware(BodyLimit, prefix=prefix, limit=configured_limit())
 requests = Counter("http_requests", "Responses", ["route", "status"])
 latency = Histogram("http_latency_seconds", "Request time", ["route"])
 logger = logging.getLogger("uvicorn.error")
