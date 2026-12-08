@@ -1,3 +1,4 @@
+import { factory } from "./factory.mjs";
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -124,6 +125,7 @@ try {
     path: resolve(screenshots, "m1-accounts.png"),
     fullPage: true,
   });
+  await factory(page, screenshots);
   await page.getByText("登出").click();
   await submit.waitFor();
   console.log(

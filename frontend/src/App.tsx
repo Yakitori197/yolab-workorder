@@ -17,7 +17,9 @@ const fields = (event: FormEvent<HTMLFormElement>) => {
   return Object.fromEntries(new FormData(event.currentTarget)) as Fields;
 };
 
+import Factory from "./Factory";
 export default function App() {
+  const [floor, workspace] = useState(false);
   const [en, language] = useState(false);
   const [me, identify] = useState<Me | null>(null);
   const [people, list] = useState<User[]>([]);
@@ -29,6 +31,8 @@ export default function App() {
   const label = (role: Role) => (en ? role : names[role]);
   const reset = () => {
     identify(null);
+    workspace(false);
+    workspace(false);
     list([]);
     reveal("");
     change(false);
@@ -61,31 +65,56 @@ export default function App() {
       if (code === "401") reset();
       if (!initial || code !== "401")
         notify(
-          (
-            {
-              "401": t(
-                "請確認公司代碼、帳號和密碼後重新登入。",
-                "Check your credentials and sign in again.",
-              ),
-              "403": t(
-                "請確認權限或目前密碼。",
-                "Check permissions or current password.",
-              ),
-              "409": t(
-                "帳號已存在，或無法移除最後一位管理者。",
-                "Duplicate account or last administrator.",
-              ),
-              "422": t(
-                "請檢查帳號格式，密碼須至少 12 字且避免常見密碼。",
-                "Check the login and choose an uncommon password of at least 12 characters.",
-              ),
-              "429": t(
-                "登入次數過多，請稍後再試。",
-                "Too many attempts. Try later.",
-              ),
-            } as Fields
-          )[code] ??
-            t("連線失敗，請稍後再試。", "Connection failed. Please retry."),
+          floor && !changing
+            ? ((
+                {
+                  "404": t("找不到可存取的資料。", "Record unavailable."),
+                  "409": t(
+                    "資料已變更、狀態不符或單號重複，請更新紀錄。",
+                    "Refresh the record and check the status or duplicate order number.",
+                  ),
+                  "422": t(
+                    "請檢查代碼、日期與必填欄位。",
+                    "Check codes, dates and required fields.",
+                  ),
+                  "401": t(
+                    "登入已逾時，請重新登入。",
+                    "Session expired. Sign in again.",
+                  ),
+                } as Fields
+              )[code] ??
+                t(
+                  "操作失敗，請確認權限與連線。",
+                  "Check permissions and connection.",
+                ))
+            : ((
+                {
+                  "401": t(
+                    "請確認公司代碼、帳號和密碼後重新登入。",
+                    "Check your credentials and sign in again.",
+                  ),
+                  "403": t(
+                    "請確認權限或目前密碼。",
+                    "Check permissions or current password.",
+                  ),
+                  "409": t(
+                    "帳號已存在，或無法移除最後一位管理者。",
+                    "Duplicate account or last administrator.",
+                  ),
+                  "422": t(
+                    "請檢查帳號格式，密碼須至少 12 字且避免常見密碼。",
+                    "Check the login and choose an uncommon password of at least 12 characters.",
+                  ),
+                  "429": t(
+                    "登入次數過多，請稍後再試。",
+                    "Too many attempts. Try later.",
+                  ),
+                } as Fields
+              )[code] ??
+                t(
+                  "連線失敗，請稍後再試。",
+                  "Connection failed. Please retry.",
+                )),
         );
     } finally {
       wait(false);
@@ -226,6 +255,19 @@ export default function App() {
               <b>
                 {me.login} · {label(me.role)}
               </b>
+              {!me.restricted && !changing && (
+                <button
+                  onClick={() => {
+                    workspace(!floor);
+                    reveal("");
+                    notify("");
+                  }}
+                >
+                  {floor
+                    ? t("我的帳號", "My account")
+                    : t("工單工作台", "Shop floor")}
+                </button>
+              )}
               {!me.restricted && (
                 <button
                   onClick={() => {
@@ -293,6 +335,8 @@ export default function App() {
                   {t("儲存密碼", "Save password")}
                 </button>
               </form>
+            ) : floor ? (
+              <Factory role={me.role} t={t} call={call} run={run} />
             ) : me.role === "admin" ? (
               <section>
                 <h1>{t("帳號管理", "Accounts")}</h1>

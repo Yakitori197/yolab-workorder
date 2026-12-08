@@ -1,0 +1,186 @@
+main:has(.factory) {
+  margin: 2rem auto;
+}
+section.factory {
+  padding: clamp(16px, 3vw, 38px);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.factory .tabs,
+.factory .bar,
+.factory .inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.factory .tabs {
+  border-bottom: 1px solid #c9d6d0;
+  padding-bottom: 12px;
+}
+.factory .tabs button {
+  border: 0;
+}
+.factory .bar {
+  justify-content: space-between;
+  margin-top: 16px;
+}
+.factory .bar h1 {
+  margin: 0;
+}
+.factory .go,
+.factory [aria-pressed="true"] {
+  background: #12604f;
+  color: white;
+  border-color: #12604f;
+}
+.factory .go:hover {
+  background: #0b483c;
+}
+.factory .danger,
+.factory i[data-state="returned"] {
+  color: #a62e17;
+  background: #fff2ec;
+  border-color: #daab9c;
+}
+.factory .inline {
+  margin-top: 14px;
+  align-items: end;
+}
+.factory .inline label {
+  margin: 0;
+}
+.factory .inline input:not([type="checkbox"]),
+.factory .inline select,
+.factory .inline label:has(input:not([type="checkbox"])) {
+  flex: 1;
+  min-width: 130px;
+}
+.factory label:has([type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 46px;
+}
+.factory [type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+  accent-color: #12604f;
+}
+.factory .ticket,
+.factory dl,
+.factory .grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.factory .ticket {
+  width: 100%;
+  grid-template-columns: 1.3fr 1.2fr 1fr 0.8fr;
+  align-items: center;
+  text-align: left;
+  border: none;
+  border-top: 1px solid #d5dfdb;
+  border-radius: 0;
+  padding: 18px 6px;
+  font-weight: 400;
+}
+.factory small,
+.factory dt {
+  color: #506760;
+  display: block;
+  font-size: 14px;
+}
+.factory i {
+  justify-self: end;
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-style: normal;
+  font-weight: 600;
+  background: #e6eeeb;
+  color: #30483f;
+}
+.factory i[data-state="waiting"] {
+  background: #fff0c7;
+  color: #714a04;
+}
+.factory i[data-state="running"],
+.factory i[data-state="completed"] {
+  background: #def4e7;
+  color: #0a5b42;
+}
+.factory dl {
+  margin: 16px 0;
+  padding: 20px 12px;
+  background: #f2f6f4;
+}
+.factory dd {
+  margin: 0;
+  font-weight: 600;
+}
+.factory h2 {
+  font-size: 20px;
+  margin: 28px 0 12px;
+}
+.factory .entry,
+.factory details {
+  border-top: 1px solid #d5dfdb;
+  padding: 13px 0;
+}
+.factory summary {
+  cursor: pointer;
+  line-height: 2;
+}
+.factory pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .factory .ticket,
+  .factory dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .factory .grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .factory .tabs,
+  .factory .bar,
+  .factory .inline {
+    gap: 6px;
+  }
+  .factory .tabs button {
+    padding: 8px;
+  }
+  .factory input,
+  .factory select,
+  .factory label {
+    max-width: 100%;
+  }
+  .factory .inline label:has(input:not([type="checkbox"])) {
+    flex-basis: 100%;
+  }
+}
+
+.factory .late {
+  color: #a62e17;
+}
+.factory .pass {
+  color: #12604f;
+}
+.factory .reason {
+  margin-block: 6px;
+  border-left: 3px solid #c47726;
+  padding-inline: 10px;
+}
+.factory input[type="search"] {
+  margin: 14px 0;
+}
+.factory .entry small {
+  margin-top: 4px;
+}
+.factory .entry button {
+  margin-top: 8px;
+}
