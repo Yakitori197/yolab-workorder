@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 有條件通過後已完成本機修訂。最新重跑指令在文末「M2 驗收回覆」。M3、M4 尚未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 複驗通過，M3 資料功能待獨立驗收。最新重跑指令見文末「M3 資料交接」。M4 尚未開始。
 
 ## 目標與版本
 
@@ -321,3 +321,61 @@ git status --porcelain
 - npm ci、npm audit --audit-level=low（0 vulnerabilities）、ESLint、tsc、Vite build 通過。Vitest 17 passed，行覆蓋 100%，分支 98.01%。未調低門檻。
 - Chrome 驗證登入、強制改密碼、帳號、360/768/1280 寬度、建單派工、手機人工 OK、AOI NG 重送、重工後 66.67%、撤銷、稽核與登出。U4 已用 Node fetch 對本機 Uvicorn 送出未登入的 1 MiB AOI 本文，斷言 413 及完整 JSON。無 Content-Length 分段案例在 ASGI 層驗證。
 - U1–U3 尚未驗證 GitHub Actions、Ubuntu service container、Docker 及大量資料壓測。原 repo 無遠端，未 push、部署或變更 Windows 功能。M2 到此停止，待使用者確認繼續再進 M3。
+
+## M3 資料交接｜2026-12-08
+
+目標是讓主管從試製單檔案一路追溯到品檢、交期、CSV 與原工單。最新報告 `D:/case/GITHUB DOCS/yolab-workorder-驗收-M2-2026-12-08.md` 末段已複驗通過 M2。F1 與 S1–S3 回覆保留於上節，無新增必修。M3 尚待 Claude Code 獨立驗收。本機最後提交以 `m3-data` 固定，完整 SHA 用 `git rev-parse 'refs/tags/m3-data^{commit}'` 查閱。
+
+| 提交 | 內容與 M2 後續回覆 |
+| --- | --- |
+| `91e0986` | 新增 Alembic 003、RLS 工作佇列、匯入檢查、快照報表、CSV 與整合測試。S4 後端每頁 25 筆，支援工單號、產品或工站代碼搜尋，狀態、工站與交期區間篩選。S5 以公司的 IANA 時區分日，EXPECTED_HEAD 同步 003。 |
+| `befc36e` | 兩家虛構公司的種子資料與本機 AOI 重送模擬器。 |
+| `5bf8994` | S4 雙語工作台「查詢全部頁面」、匯入與報表頁、明細回查、Vitest、隔離 Chrome 操作與實際截圖。 |
+| `88173c2` | 可用新 request_id 重驗原檔。同一請求重送只取原工作，不同內容沿用同一鍵回 409。補測報表快照不受後續品檢影響。 |
+| `392f189` | 相容 SheetJS 未使用的 .bin 預設宣告，保留巨集活頁簿、VBA 與實體二進位項目拒絕測試。 |
+
+### 操作與資料契約
+
+人員沿用 Cookie、Origin、X-CSRF-Token。下列路徑均在 `/api/v1`。只有管理者與主管可送件，查詢、確認、下載限同公司發起人且仍有權限。
+
+1. 上傳使用 `POST /imports?kind=products&fmt=csv&request_id=<UUID>`。本文為原始檔案位元組，Content-Type 為 application/octet-stream。只有此 POST 可到 5 MiB，其他 API 預設仍為 64 KiB。未指定 request_id 時以格式及 SHA-256 去重。每次由畫面重新檢查會產生新 UUID。
+2. products、stations、customers 的首列為 `code,name`。orders 使用 `order_no,product,station,customer,quantity,due_at`，三個參照填啟用中的代碼，數量須為正整數。範例為 `WO-009,P-001,S-001,C-001,20,2027-01-08T17:00:00+08:00`。CSV 限 UTF-8 可含 BOM。XLSX 限單工作表、文字代碼、含時區的 ISO 日期文字，Excel 數值日期和顯示格式補零不自動轉換。最多 10,000 筆、50 欄，ZIP 實際讀取上限 25 MiB，拒絕巨集、外部連結、公式及含 DTD 的 XML。
+3. 送件回 202。用 `GET /jobs/{id}` 看狀態與結果，預覽前五筆或依列、欄與錯誤碼修正。只有無錯的 ready 批次可 `POST /jobs/{id}/confirm`。鎖批次、核對摘要並重新解析、查驗唯一性與主檔後才在單一交易新增，工單附建立歷程。資料已變回 409，重新檢查即可。原始檔不寫入日誌。
+4. `POST /reports` 傳 JSON，例如 `{"start":"2026-12-01","end":"2026-12-31","request_id":"def2672e-e1be-40d4-8c02-426e92d1a112"}`。可加 product_id、station_id。日期含起迄日，起日當地零時至迄日次日零時前。單一 SQL 快照依檢測時間計良率、重檢和不良排行，依交期計準時率。只有準時率排除已取消工單。分母為零顯示無資料。點明細看目前工單。相同工作透過 `GET /jobs/{id}/csv/{section}` 下載 summary、trend、stations、products 或 details，UTF-8 BOM、csv.writer 引號處理，控制字元或空白後的公式起始字元前補單引號。
+5. 實作將計畫中的批次、問題與工作合在 jobs 的 bytea 與 JSONB，依租戶和使用者隔離。受限 claim_job() 用 SKIP LOCKED 領件，兩分鐘租約、最多三次，處理錯誤後退避 2、4 秒。worker 重新查核發起人並檢查租約序號才寫結果。工作建立 24 小時後拒絕讀取，實體清理由下一次領件執行。確認成功立即清除檔案。沒有新增 Python 或 npm 依賴。
+6. Demo 由既有 seed-demo 限定非正式環境、DEMO_MODE=1 及已初始化 demo_marker。乾淨 Demo 庫建立 demo 與 demo-b，每家四角色、六張同號工單、不同 UUID。WO-005 已待檢。憑證僅由本機受限檔案讀取。舊版已有 demo 的資料庫會保留原狀，不自動補種。M4 再接 Compose。
+
+### 重跑與人工操作
+
+在本機 D 槽乾淨副本根目錄，Windows PowerShell 5.1、Python 3.12、Git、Node、Chrome。依上文「本機環境與啟停」確認 PostgreSQL 17.12 正在 127.0.0.1:5432 運作，使用 wo_owner 遷移、wo_app 執行，連線檔在 D:/tools/yolab-workorder。保留 8000、9100、5173 埠。第一條命令會重建專用 yolab_workorder_test，請勿同時啟動其他測試或測試庫 worker。
+
+```powershell
+python scripts/verify.py --reset-test-db
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed' }
+python scripts/verify.py --browser
+if ($LASTEXITCODE -ne 0) { throw 'Browser failed' }
+git diff --check m2-review-1 m3-data
+git status --porcelain
+```
+
+人工操作沿用上文開發庫的兩個終端。開發庫本次從 002 執行 `python -m alembic upgrade head` 至 003，ready() 回 true。若在其他已配置的開發庫執行，在啟動 API 前先於 backend 以遷移帳號升版。第三個終端從根目錄啟動 worker，不能使用遷移憑證。
+
+```powershell
+. ./scripts/local.ps1 development
+Remove-Item Env:MIGRATION_URL
+Set-Location backend
+$env:PYTHONPATH="$pwd/src"
+python -m yolab_workorder.worker
+```
+
+在另一個終端由根目錄執行 `python scripts/simulate_aoi.py WO-005 --round 1 --defect scratch --retry`，換成自己公司的待檢單號與輪次，依提示輸入金鑰。省略 --defect 即送 OK。固定連到本機 127.0.0.1:8000。--retry 重送同一事件並比對回執。不要把金鑰寫入命令列或驗收文件。
+
+### 本機驗證與限制
+
+- 在 D:/tools/yolab-workorder/m3-check 全新本機 clone（88173c2）以 Windows PowerShell 5.1.26100.9818 跑上方兩條 verify.py 指令，均退出 0，前後工作目錄乾淨。兩份 pip-audit 無已知漏洞，pip check、Ruff、格式、Pyright、Alembic downgrade base → upgrade head → downgrade -1 → upgrade head → current 003、wheel 建置及全新環境安裝後 ready 均成功。pytest 55 passed，行 98.14%、分支 92.11%。npm ci、npm audit --audit-level=low（0 漏洞）、ESLint、tsc、Vite build 成功，Vitest 20 passed，行 100%、分支 96.09%。
+- Chrome 使用真實本機 API、worker 與 PostgreSQL。檢查原登入、強制改密碼、管理者操作及 360/768/1280 寬度。工單重工後報表為 2/3（66.67%），下載 details.csv。360px 匯入重複料號顯示 DUPLICATE，沒有確認按鈕。正確檔確認後於產品頁找到 0009。另一張待檢單由 simulate_aoi.py --retry 上傳 OK，兩次回執相同，完成工單後撤銷金鑰再送回 401。[品質報表](screenshots/m3-report.png) 與 [手機錯檔預覽](screenshots/m3-import.png) 為本機操作截圖。
+- 首次新增跨公司測試以臨時密碼登入，先被受限 session 擋下。保留 403 斷言，完成改密碼與重新登入再驗跨公司 404。Chrome 初次匯入後停在客戶分類，改為明確選擇產品再驗 0009。既有 test_identity.clean 的 TRUNCATE 清單加 jobs 以符合 003 的複合外鍵，未刪減斷言、跳過測試或放寬門檻。
+- 額外使用本機 yolab-excel-auditor 的 SheetJS，從記憶體產生兩份壓縮 XLSX（bookSST false / true）交給 imports.parse。初次誤拒未使用的 .bin 預設宣告，392f189 修正後兩份均保留中文與 0007。此手動相容性檢查依賴相鄰專案，repo 自帶的回歸測試自行組裝 XML/ZIP。
+- 同一乾淨副本快轉至 392f189 後，從根目錄執行 `. ./scripts/local.ps1 test`，進入 backend，依序重跑 `python -m ruff check .`、`python -m ruff format --check .`、`python -m pyright`、`python -m pytest -q --cov --cov-report=json:coverage.json`、`python check_coverage.py`、`python -m build --wheel --no-isolation`。全部成功，21 檔格式正確，Pyright 0 errors，pytest 56 passed，行 98.15%、分支 92.61%，副本乾淨。最後變更只涉及 XLSX 解析與回歸測試，未再次執行前端、Chrome 或新環境 wheel 安裝。
+- S5 仍有一則 Starlette TestClient 使用 httpx 的棄用警告。現有測試同時使用 httpx.ASGITransport，保留既有鎖檔與警告，尚未驗證 httpx2 相容性。工作台工單已分頁，主檔及報表明細仍一次載入，未做大量資料與長時間壓測。工作租約無續租，超過兩分鐘的任務可能重試至失敗。跨日以 PostgreSQL 時間邊界測試，未切換 Chrome 系統時區。
+- 本機主 repo 無 remote，未建立 GitHub repo、push 或部署。GitHub Actions、Ubuntu service container、Docker、Compose、離線 smoke 與備份還原未驗證。下一步為 Claude Code 獨立驗收 M3，收到「繼續」才進入 M4。
