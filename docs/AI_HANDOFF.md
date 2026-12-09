@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 複驗通過，M3 資料功能待獨立驗收。最新重跑指令見文末「M3 資料交接」。M4 尚未開始。
+2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 複驗通過，M3 初驗有條件通過，修訂待抽驗。最新重跑指令見文末「M3 修訂」。M4 尚未開始。
 
 ## 目標與版本
 
@@ -379,3 +379,53 @@ python -m yolab_workorder.worker
 - 同一乾淨副本快轉至 392f189 後，從根目錄執行 `. ./scripts/local.ps1 test`，進入 backend，依序重跑 `python -m ruff check .`、`python -m ruff format --check .`、`python -m pyright`、`python -m pytest -q --cov --cov-report=json:coverage.json`、`python check_coverage.py`、`python -m build --wheel --no-isolation`。全部成功，21 檔格式正確，Pyright 0 errors，pytest 56 passed，行 98.15%、分支 92.61%，副本乾淨。最後變更只涉及 XLSX 解析與回歸測試，未再次執行前端、Chrome 或新環境 wheel 安裝。
 - S5 仍有一則 Starlette TestClient 使用 httpx 的棄用警告。現有測試同時使用 httpx.ASGITransport，保留既有鎖檔與警告，尚未驗證 httpx2 相容性。工作台工單已分頁，主檔及報表明細仍一次載入，未做大量資料與長時間壓測。工作租約無續租，超過兩分鐘的任務可能重試至失敗。跨日以 PostgreSQL 時間邊界測試，未切換 Chrome 系統時區。
 - 本機主 repo 無 remote，未建立 GitHub repo、push 或部署。GitHub Actions、Ubuntu service container、Docker、Compose、離線 smoke 與備份還原未驗證。下一步為 Claude Code 獨立驗收 M3，收到「繼續」才進入 M4。
+
+## M3 修訂｜2026-12-09
+
+依據 `D:/case/GITHUB DOCS/yolab-workorder-驗收-M3-2026-12-08.md`，基準為 `m3-data`（7f99f15）。最終交接提交由本機標籤 `m3-review-1` 固定，以 `git rev-parse 'refs/tags/m3-review-1^{commit}'` 查完整 SHA。
+
+| 項目 | 修訂及驗證 |
+| --- | --- |
+| F1 設備時鐘 | `a61eeb0` 採方案 (b)，維持本輪品檢的嚴格下界。設備須與資料庫校時，規則見 PLAN。stamp 以工單回應中的 PostgreSQL submitted_at 加明確偏移。test_aoi 使用同一事件驗證早 1 微秒回 422，等於送檢時間回 200。其他使用 stamp 的測試也改用其工單的送檢時間。Windows 連續 20 個獨立 pytest 程序各回 0，20/20 通過。 |
+| F2 取消單與準時率 | `a61eeb0` 在 test_report 將已退回再取消且留有 NG 的工單交期設為 2026-10-01 UTC，落在查詢期間並已到期。eligible 應為 3，on_time_pct 應為 66.67%。R1 移除取消條件後該斷言失敗。 |
+| F3 XLSX 解壓預算 | `a61eeb0` 用合法工作表加可壓縮的 8 KiB 填充項目，依各項實際解壓長度設定測試上限。多 1 byte 時，worker 回 INVALID_FILE、確認回 409、工站仍只有原本一筆。正好相等可確認匯入一筆。M3 移除扣減與累計預算檢查後，超限斷言失敗。預設上限仍為 25 MiB。 |
+| S1 公司日界 | `54dea30` 加入 09/30 16:30 UTC 的檢測，查台北 10/01 須納入 00:30 這筆。R5 改以 UTC 起算時失敗。 |
+| S2 不良排序 | `54dea30` 以三個產品與三個工站驗 NG 2、1、1，平手依代碼升序。R8 只依名稱排序時失敗。 |
+| S3 DTD | `54dea30` 以含簡短 DOCTYPE 的合法 XML 測試匯入，確認得到 INVALID_FILE。M2 拿掉 XML 宣告防護時失敗。 |
+| S4 租約到期 | `54dea30` 先讓租約到期，再以舊租約嘗試完成，驗證寫入失敗且狀態仍為 running，隨後另一租約可重領完成。W3 移除回寫的時間條件時失敗。 |
+| S5 worker 復原 | `54dea30` 工作執行遇 KeyError 等例外沿用退避與三次上限。輪詢或寫入重試狀態時的未預期例外由主迴圈接住，僅記錄例外類別，等待一秒再領件。另測輪詢故障後繼續，以及 KeyboardInterrupt 可退出。 |
+| S6 公式字首 | `54dea30` 匯入與匯出共用字首判斷，略過前導空白和 Unicode 控制或格式字元。匯入標 INVALID_CELL，CSV 匯出加單引號。涵蓋控制字元、零寬字元及混合空白。 |
+| S7 過期工作鍵 | `54dea30` enqueue 在同一交易依租戶、發起人、種類與重送鍵釋放過期鍵；舊 ID 仍不可讀，到期資料由 worker 清理。測試先停止領件再重送取得新 ID，相同內容重送回相同新 ID。 |
+| S8 列數 | `54dea30` XLSX 超限列交由與 CSV 共用的列數檢查回 LIMIT。兩種格式都實測 10,000 筆資料可解析，第 10,001 筆資料（含表頭為第 10,002 列）回 LIMIT。 |
+
+### 驗收重跑
+
+本機 Git 副本需在 D 槽。環境為 Python 3.12、Windows PowerShell 5.1、PostgreSQL 17.12、Node 與 Chrome。先依「本機環境與啟停」執行 pg_ctl start、pg_isready，確認 127.0.0.1:5432 接受連線。verify.py 讀既有本機連線檔，wo_owner 執行遷移、wo_app 執行應用。以下命令會重建 yolab_workorder_test，請單獨使用該測試庫，保留埠 8000、9100、5173。以下從副本根目錄開始。
+
+```powershell
+python scripts/verify.py --reset-test-db
+if ($LASTEXITCODE) { throw 'Verification failed' }
+python scripts/verify.py --browser
+if ($LASTEXITCODE) { throw 'Browser failed' }
+foreach ($i in 1..20) {
+  python -c "from scripts import verify as v; v.run(v.root/'.venv/Scripts/python.exe','-m','pytest','-q','tests/test_factory.py::test_aoi','--disable-warnings',settings=v.database())"
+  if ($LASTEXITCODE) { throw "AOI run $i failed" }
+  Write-Output "AOI $i/20 PASS"
+}
+python -c "from scripts import verify as v; v.run(v.root/'.venv/Scripts/python.exe',v.root/'scripts/check_m3_mutations.py',settings=v.database())"
+if ($LASTEXITCODE) { throw 'Mutation check failed' }
+git diff --check m3-data m3-review-1
+git status --porcelain
+& 'D:/tools/pgsql/bin/pg_ctl.exe' -D 'D:/tools/yolab-workorder/data' -m fast -w stop
+```
+
+`ae9151d` 新增的 check_m3_mutations.py 在 D 槽暫存目錄逐一複製 backend 的 src 和 tests。每個變異均要求指定案例回傳 pytest 退出碼 1，並確認失敗的測試與斷言。實際跑出 R1、M3、R5、R8、M2、W3 各一筆 caught，腳本退出 0。
+
+### 實跑結果與環境狀態
+
+- 專案根目錄開始時 `git rev-parse HEAD m3-data` 均為 7f99f155633084f52acd1ffd3f11cdd5766f94c0。依原指令啟動本機 PostgreSQL，pg_ctl 顯示 server started，pg_isready 顯示 127.0.0.1:5432 - accepting connections。
+- 在 Windows 本機設定 scripts/local.ps1 test 的環境後，從 backend 執行 `foreach ($i in 1..20) { python -m pytest -q tests/test_factory.py::test_aoi --disable-warnings; if ($LASTEXITCODE) { throw "AOI run $i failed" } }`。每次 1 passed。資料功能另跑 `python -m pytest -q tests/test_data.py --tb=short`，21 passed。上方可照抄版本改用 verify.database() 載入同一組設定，以相容 Windows PowerShell 5.1 的 Restricted 執行原則。
+- D:/tools/yolab-workorder/m3-check 是僅指向主 repo 的本機副本。確認乾淨後快轉至 ae9151d，Windows PowerShell 5.1.26100.9818 先執行 `python scripts/verify.py --reset-test-db`，顯示 Verification completed、退出 0。兩份 pip-audit 均 No known vulnerabilities found，pip check、Ruff、格式、Pyright、wheel 乾淨安裝與 ready 檢查通過。Alembic downgrade base → upgrade head → downgrade -1 → upgrade head → current 003 (head)。pytest 66 passed、1 則 Starlette httpx 棄用警告，行 98.38%、分支 93.42%。npm audit 為 0 vulnerabilities，ESLint、tsc、Vite build 通過，Vitest 20 passed，行 100%、分支 96.09%。
+- 同一副本執行 `python scripts/verify.py --browser`，退出 0。隔離 Chrome 實跑 360/768/1280 寬度、登入與改密碼、建單派工、人工品檢、AOI NG 重送、重工、66.67% 報表、CSV 下載、錯檔與確認匯入、撤銷、稽核、登出。U3 由瀏覽器腳本實際呼叫 simulate_aoi.py，輸出 AOI simulator replay OK。兩套驗證後副本的 git status --porcelain 無輸出。原始驗證紀錄在本機 D:/tools/yolab-workorder/m3-r1-verify.log 與 m3-r1-browser.log。
+- 完成後執行 `pg_ctl -D D:/tools/yolab-workorder/data -m fast -w stop`，輸出 server stopped；pg_isready 回 no response（退出 2），pg_ctl status 回 no server running（退出 3）。主 repo 交接檢查為 `git diff --check`、`git diff --check m3-data m3-review-1`、`git status --porcelain`，正常結果皆為無輸出。
+- U1 GitHub Actions、Ubuntu/PostgreSQL service container 僅 CI，目前未驗證。U2 Docker 與 Compose 待 M4。U4 大量資料壓測、U5 切換 Chrome 系統時區未驗證。下一步由 Claude Code 抽驗 m3-review-1。
