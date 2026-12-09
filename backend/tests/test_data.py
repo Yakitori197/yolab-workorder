@@ -2,6 +2,7 @@ import io
 import zipfile
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 from test_factory import action, create, get, person, prepare, sample, send, shop
 from test_identity import base, browser, clean, cli, login, owner
@@ -118,6 +119,10 @@ def test_report(shop):
     assert result["summary"][0]["yield_pct"] == 0
     empty = ready(b, period(b, "2026-10-01", "2026-10-01"))
     assert empty["summary"][0]["yield_pct"] is None
+    with owner.begin() as c:
+        c.execute(text("update inspections set inspected_at='2026-09-30 16:30:00Z'"))
+    first_day = ready(b, period(b, "2026-10-01", "2026-10-01"))
+    assert [row["day"] for row in first_day["details"]] == ["2026-10-01"]
     assert ready(b, period(b, product_id=str(uuid4())))["details"] == []
     url = base + path + "/csv/details"
     assert "cancelled" in b.get(url).text
@@ -167,6 +172,8 @@ def test_leases(shop, monkeypatch):
     first = worker.claim(api.engine)
     assert not worker.claim(api.engine)
     expire()
+    assert not worker.process(api.engine, first)
+    assert get(b, path)["state"] == "running"
     second = worker.claim(api.engine)
     assert not worker.process(api.engine, first)
     assert worker.process(api.engine, second)
@@ -174,7 +181,7 @@ def test_leases(shop, monkeypatch):
     path = period(b)
 
     def fail(*args):
-        raise RuntimeError("private")
+        raise KeyError("private")
 
     monkeypatch.setattr(worker, "compute", fail)
     for state in ["queued", "queued", "failed"]:
@@ -357,3 +364,97 @@ def test_expansion_budget(shop, monkeypatch):
     accepted = upload(b, payload, "customers", "xlsx")
     assert ready(b, accepted)["issues"] == []
     assert send(b, accepted + "/confirm") == {"count": 1}
+
+
+def test_defect_ranking():
+    data = [
+        {"product": p, "station": s, "result": "NG"}
+        for p, s in [("C", "Z"), ("B", "Y"), ("A", "X"), ("B", "Y")]
+    ]
+    for key, expected in [("product", ["B", "A", "C"]), ("station", ["Y", "X", "Z"])]:
+        assert [r["label"] for r in reports.group(data, key)] == expected
+
+
+def test_dtd_rejected(shop):
+    b, _, _ = shop
+    data = io.BytesIO(xlsx())
+    with zipfile.ZipFile(data, "a") as archive:
+        archive.writestr("docProps/custom.xml", "<!DOCTYPE root><root/>")
+    path = upload(b, data.getvalue(), "products", "xlsx")
+    assert ready(b, path)["issues"] == [imports.issue(1, "", "INVALID_FILE")]
+
+
+def test_worker_loop_recovers(monkeypatch, caplog):
+    attempts = iter(
+        [ConnectionError("private connection detail"), False, KeyboardInterrupt()]
+    )
+    waits = []
+
+    def tick(engine):
+        result = next(attempts)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(worker, "tick", tick)
+    monkeypatch.setattr(worker.time, "sleep", waits.append)
+    with pytest.raises(KeyboardInterrupt):
+        worker.main()
+    assert (
+        waits == [1, 1]
+        and "ConnectionError" in caplog.text
+        and "private connection detail" not in caplog.text
+    )
+
+
+def test_expired_retry_without_worker(shop):
+    b, _, _ = shop
+    data = b"code,name\n1,test"
+    old = upload(b, data)
+    with owner.begin() as c:
+        c.execute(
+            text("update jobs set expires=now() where id=:id"),
+            {"id": old.split("/")[-1]},
+        )
+    fresh = upload(b, data)
+    assert fresh != old and upload(b, data) == fresh
+    get(b, old, 404)
+    assert ready(b, fresh)["count"] == 1
+
+
+@pytest.mark.parametrize("prefix", ["\x01", "\u200b", " \t\x01"])
+def test_formula_prefix(prefix):
+    value = prefix + "=A1"
+    raw = ("code,name\n001," + value).encode()
+    assert imports.parse(raw, "csv", "products")[1] == [
+        imports.issue(2, "name", "INVALID_CELL")
+    ]
+    assert reports.safe(value) == "'" + value
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_row_limit(fmt):
+    def document(count):
+        if fmt == "csv":
+            return b"code,name\n" + b"a,b\n" * count
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("xl/workbook.xml", "<workbook><sheet/></workbook>")
+            xml = [
+                '<row r="1"><c r="A1"><v>code</v></c><c r="B1"><v>name</v></c></row>'
+            ]
+            xml.extend(
+                f'<row r="{n}"><c r="A{n}"><v>a</v></c><c r="B{n}"><v>b</v></c></row>'
+                for n in range(2, count + 2)
+            )
+            z.writestr(
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData>" + "".join(xml) + "</sheetData></worksheet>",
+            )
+        return out.getvalue()
+
+    valid, issues = imports.parse(document(10000), fmt, "products")
+    assert len(valid) == 10000 and not issues
+    assert imports.parse(document(10001), fmt, "products")[1] == [
+        imports.issue(10002, "", "LIMIT")
+    ]

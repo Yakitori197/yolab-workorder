@@ -17,12 +17,18 @@ Category = Literal["products", "stations", "customers", "orders"]
 
 def enqueue(c, u, kind, key, params, upload=None):
     allow(u, Manager)
+    # Release only the expired key. Existing links stay expired until cleanup.
+    c.execute(
+        text("""update jobs set dedupe='expired:'||id::text
+        where tenant_id=:t and user_id=:uid and kind=:kind and dedupe=:key and expires<=now()"""),
+        {"t": u.tenant_id, "uid": u.id, "kind": kind, "key": key},
+    )
     result = (
         c.execute(
             text("""insert into jobs(tenant_id,user_id,kind,dedupe,input,upload)
     values(:t,:uid,:kind,:key,cast(:params as jsonb),:upload)
     on conflict(tenant_id,user_id,kind,dedupe) do update set dedupe=excluded.dedupe
-    where jobs.input=excluded.input and jobs.expires>clock_timestamp() returning id,state"""),
+    where jobs.input=excluded.input and jobs.expires>now() returning id,state"""),
             {
                 "t": u.tenant_id,
                 "uid": u.id,

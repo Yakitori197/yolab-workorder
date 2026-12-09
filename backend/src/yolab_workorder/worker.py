@@ -6,7 +6,6 @@ import os
 import time
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import SQLAlchemyError
 
 from .factory import rows
 from .identity import scope
@@ -56,13 +55,7 @@ def process(engine, lease):
             if not jobs:
                 return finish(c, lease, "failed")
             return finish(c, lease, "ready", compute(c, t, jobs[0]))
-    except (
-        SQLAlchemyError,
-        ValueError,
-        ArithmeticError,
-        OSError,
-        RuntimeError,
-    ) as error:
+    except Exception as error:  # noqa: BLE001 -- isolate failures to this job and retry
         logging.getLogger(__name__).warning(
             json.dumps({"job": str(lease["job"]), "error": type(error).__name__})
         )
@@ -83,8 +76,14 @@ def main():
         os.environ["DATABASE_URL"], hide_parameters=True, pool_pre_ping=True
     )
     while True:
-        if not tick(engine):
-            time.sleep(1)
+        try:
+            if tick(engine):
+                continue
+        except Exception as error:  # noqa: BLE001 -- recover from polling or retry transaction failures
+            logging.getLogger(__name__).warning(
+                "Worker poll failed (%s)", type(error).__name__
+            )
+        time.sleep(1)
 
 
 if __name__ == "__main__":

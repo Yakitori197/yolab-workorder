@@ -2,10 +2,10 @@
 
 import csv
 import io
-import unicodedata
 from datetime import date
 from uuid import UUID
 
+from .cells import formula_prefix
 from .factory import one
 from .identity import Form
 
@@ -91,13 +91,7 @@ def report(c, t, params):
 
 
 def safe(value):
-    if isinstance(value, str):
-        for char in value:
-            if not char.isspace() and not unicodedata.category(char).startswith("C"):
-                if char in "=+-@":
-                    return "'" + value
-                break
-    return value
+    return "'" + value if isinstance(value, str) and formula_prefix(value) else value
 
 
 def export(records):

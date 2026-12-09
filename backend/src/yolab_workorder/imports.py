@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 from pydantic import ValidationError
 from sqlalchemy import text
 
+from .cells import formula_prefix
 from .factory import Master, Order, event, kinds, one, rows
 
 MAX_EXPANDED = 25 * 1024 * 1024
@@ -80,7 +81,10 @@ def workbook(data):
     previous = 0
     for row in sheet.iterfind("./{*}sheetData/{*}row"):
         number = int(row.get("r", str(previous + 1)))
-        check(previous < number <= 10001)
+        check(previous < number)
+        if number > 10001:
+            yield number, []
+            return
         previous = number
         values = []
         for cell in row.findall("{*}c"):
@@ -136,7 +140,7 @@ def parse(data, fmt, kind):
             continue
         record = dict(zip(headers, values))
         for key, value in record.items():
-            if not value or "\0" in value or value.startswith(("=", "+", "-", "@")):
+            if not value or "\0" in value or formula_prefix(value):
                 problems.append(issue(number, key, "INVALID_CELL"))
         records.append((number, record))
     if not records and not problems:
