@@ -103,6 +103,10 @@ def test_report(shop):
           completed_at=case when order_no in ('T0','T3','T4') then now()-interval '2 days' end,
           status=case when order_no in ('T0','T3','T4') then 'completed' else status end where order_no like 'T%'""")
         )
+        c.execute(
+            text("update work_orders set due_at='2026-10-01 00:00:00Z' where id=:id"),
+            {"id": o["id"]},
+        )
         c.execute(text("update inspections set inspected_at='2026-10-01 16:00:00Z'"))
     path = period(b)
     result = ready(b, path)
@@ -333,3 +337,23 @@ def test_sheetjs_content_types():
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/>'
     )
     assert imports.preview(None, None, macro, "xlsx", "products")[1]
+
+
+def test_expansion_budget(shop, monkeypatch):
+    b, _, _ = shop
+    out = io.BytesIO(xlsx())
+    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("docProps/padding.dat", bytes(8192))
+    payload = out.getvalue()
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        size = sum(len(archive.read(name)) for name in archive.namelist())
+    assert len(payload) < size
+    monkeypatch.setattr(imports, "MAX_EXPANDED", size - 1)
+    denied = upload(b, payload, "stations", "xlsx")
+    assert [x["code"] for x in ready(b, denied)["issues"]] == ["INVALID_FILE"]
+    send(b, denied + "/confirm", expect=409)
+    assert [s["code"] for s in get(b, "/factory")["stations"]] == ["AB"]
+    monkeypatch.setattr(imports, "MAX_EXPANDED", size)
+    accepted = upload(b, payload, "customers", "xlsx")
+    assert ready(b, accepted)["issues"] == []
+    assert send(b, accepted + "/confirm") == {"count": 1}

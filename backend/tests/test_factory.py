@@ -73,8 +73,9 @@ def sample(o, result="OK"):
     return data
 
 
-def stamp(data):
-    return {**data, "inspected_at": datetime.now(UTC).isoformat()}
+def stamp(data, order, offset=timedelta(0)):
+    submitted = datetime.fromisoformat(order["submitted_at"])
+    return {**data, "inspected_at": (submitted + offset).isoformat()}
 
 
 def aoi(token, body, expect=200):
@@ -221,19 +222,20 @@ def test_cancel_master_audit(shop):
 def test_aoi(shop):
     b, refs, ids = shop
     o = prepare(b, refs, ids["jim"])
-    data = stamp(sample(o))
+    data = stamp(sample(o), o)
     send(b, "/aoi/inspections", data, expect=401)
     send(person("lead"), "/keys/rotate", expect=403)
     key = send(b, "/keys/rotate")["token"]
     aoi(key + "x", data, 401)
     aoi("invalid", data, 401)
+    aoi(key, stamp(data, o, -timedelta(microseconds=1)), 422)
     aoi(key, {**data, "inspected_at": "2020-01-01T00:00:00Z"}, 422)
     aoi(key, {**data, "inspected_at": "2026-01-01T00:00:00"}, 422)
     aoi(
         key,
         {
             **data,
-            "inspected_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+            "inspected_at": stamp(data, o, timedelta(minutes=5))["inspected_at"],
         },
         422,
     )
@@ -309,7 +311,7 @@ def test_cross_tenant(shop):
         expect=404,
     )
     key = send(outsider, "/keys/rotate")["token"]
-    aoi(key, stamp(sample(o)), 404)
+    aoi(key, stamp(sample(o), o), 404)
     twin = create(outsider, masters(outsider))
     action(outsider, twin, "assign", 404, assignee_id=ids["jim"])
     assert o["id"] not in str(get(outsider, "/audit"))
@@ -342,7 +344,7 @@ def test_concurrent_decision(shop):
     b, refs, ids = shop
     o = prepare(b, refs, ids["jim"])
     token = send(b, "/keys/rotate")["token"]
-    ok = stamp(sample(o))
+    ok = stamp(sample(o), o)
     with ThreadPoolExecutor(2) as pool:
         first, second = pool.map(lambda _: aoi(token, ok), range(2))
         assert first == second
@@ -350,7 +352,7 @@ def test_concurrent_decision(shop):
             browser().post,
             base + "/aoi/inspections",
             headers={"authorization": "Bearer " + token},
-            json=stamp(sample(o, "NG")),
+            json=stamp(sample(o, "NG"), o),
         )
         done = pool.submit(
             b.post,
@@ -501,7 +503,7 @@ def test_locked_replay(shop):
     b, refs, ids = shop
     o = prepare(b, refs, ids["jim"])
     token = send(b, "/keys/rotate")["token"]
-    body = stamp(sample(o))
+    body = stamp(sample(o), o)
     with ThreadPoolExecutor(2) as pool:
         with owner.begin() as c:
             c.execute(
@@ -563,7 +565,7 @@ def test_audit_every_entity(shop):
     kid = audited(key, "api_keys")
     inspection = browser().post(
         base + "/aoi/inspections",
-        json=stamp(sample(waiting)),
+        json=stamp(sample(waiting), waiting),
         headers={"Authorization": "Bearer " + key.json()["token"]},
     )
     assert audited(inspection, "inspections", "key:" + kid) == inspection.json()["id"]
@@ -586,7 +588,9 @@ def test_body_limit(shop, machine):
 
     def payload(size):
         data = sample(o)
-        return json.dumps(stamp(data) if machine else data).encode().ljust(size, b" ")
+        return (
+            json.dumps(stamp(data, o) if machine else data).encode().ljust(size, b" ")
+        )
 
     accepted = b.post(path, content=payload(limit), headers=headers)
     assert accepted.status_code == 200
