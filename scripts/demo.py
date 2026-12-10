@@ -93,6 +93,7 @@ def sql(env, password, statement, database="postgres", user="postgres"):
             "-d",
             database,
         ],
+        check=False,
         input=statement,
         text=True,
         capture_output=True,
