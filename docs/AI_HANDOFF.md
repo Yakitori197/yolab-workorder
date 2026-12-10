@@ -472,3 +472,40 @@ if ($LASTEXITCODE) { throw 'Browser failed' }
 - 按 Enter 後啟動器正常退出，三個 Demo 埠皆停止監聽。再次執行同一指令，兩次的憑證檔內容相同，兩家仍可登入且各六張工單，報表仍可產生，再按 Enter 正常停機。副本 git status --porcelain 無輸出。啟動紀錄在 D:/tools/yolab-workorder/m4-start-1.log 與 m4-start-2.log。5432 的驗收叢集亦依交接指令用 pg_ctl -m fast -w stop 停止，輸出 server stopped。
 - 適用範圍為 README 所列的 Windows 本機工具與目錄配置。每次啟動會核對 Python 依賴並執行 npm ci，須可取得鎖定套件。GitHub Actions 與 Ubuntu service container 僅 CI，未觀察到遠端執行。Docker/Compose、Chrome 系統時區切換與大量資料壓測未在本機驗證。
 - 本輪驗收版本只含本機 Git 提交。最後執行 git diff --check、git diff --check m3-review-1 HEAD 與 git status --porcelain，三者皆無輸出後建立 m4-demo，由 Claude Code 獨立驗收。
+
+## M4 修訂 · 2026-12-10
+
+驗收基準 `m4-demo`，實作與實拍圖在 `6d893ab`，本次交付由本機標籤 `m4-review-1` 指向。
+
+| 驗收項目 | 修改與抽驗結果 |
+| --- | --- |
+| N1 正式商標 | 頁首以 34 × 34 px 顯示使用者原圖。favicon 和 README 引用同一張 PNG。以 Get-FileHash 比對品牌原檔與 frontend/public/yolab-logo.png，兩者 SHA-256 均為 `9444E0582822D546A8DDDCD11E444FDC6AB2A17D3464F1B62668B6460BDBB698`。 |
+| S1 實拍 | 以 seed-demo 建立兩家展示公司的資料後，Chrome 登入 demo 公司。README 四張圖來自同一次本機 Demo 啟動，依序為六張工單、375px 人工品檢、品質報表、重複料號匯入預覽。已逐張檢視，無密碼或金鑰。 |
+| S2 展示資料 | 種子使用精密定位環、耐磨導套、CNC-01、QC-02 與虛構客戶。報表沿用既有計算。本次查詢 11/26 至 12/10，五個品檢日共 13 筆，11 筆 OK，良率 84.62%。準時完成 2 張，分母 3 張，準時率 66.67%。取消單的 NG 可在明細中追查。 |
+| S3 管理者首頁 | 正常管理者登入後直接看到工單列表，由「我的帳號」進入帳號管理。強制變更密碼與建立作業員的瀏覽器流程均通過。 |
+| S4 英文模式 | 桌面與手機檢查頁首圖片載入、34px 尺寸及橫向溢位。375px 原地切換英文，逐一核對 Product、Station、Customer，並以工單原始交期比對 en-US 顯示值。報表快照時間使用目前語系與公司時區。 |
+| S5 | 本次範圍為 N1、S1–S4。動圖與線上 Demo 留待使用者決定。 |
+
+### 複驗與實跑結果
+
+沿用前節 Windows PowerShell 5.1 與本機 PostgreSQL 連線設定。驗收叢集在 5432 啟動，pg_isready 回報 accepting connections。以下兩條指令均退出 0。
+
+```powershell
+$env:PSYCOPG_IMPL='python'
+$env:PATH='D:\tools\pgsql\bin;'+$env:PATH
+python scripts/verify.py --reset-test-db
+if ($LASTEXITCODE) { throw 'Verification failed' }
+python scripts/verify.py --browser
+if ($LASTEXITCODE) { throw 'Browser failed' }
+```
+
+- 完整驗證輸出 `Verification completed`。pytest 66 passed、1 則既有 Starlette/httpx 棄用警告。行覆蓋率 98.39%，分支 93.48%。Vitest 20 passed，行 100%，分支 96.12%。遷移回到 003 (head)，wheel 安裝驗證、型別檢查、lint、建置均通過。兩份 pip-audit 無已知公告，npm audit 回報 0 vulnerabilities。
+- Chrome 端對端流程輸出 `AOI simulator replay OK` 與 `Chrome login / forced password / admin creation / 360 768 1280 / logout OK`。驗證紀錄在 D:/tools/yolab-workorder/m4r1-verify.log、m4r1-browser.log。
+- 從 repo 根目錄以 `python scripts/demo.py --showcase` 啟動受保護的獨立展示目錄，保留原本 Demo 的資料與憑證。在另一個 PowerShell 視窗從同一 repo 根目錄執行下列指令，提示時貼入啟動器列出的 Accounts 檔案路徑。此流程以本輪新種子資料抽驗，報表日期相對於初始化日。匯入停在預覽。
+
+```powershell
+$env:DEMO_CREDENTIALS_FILE = Read-Host 'Accounts file path'
+node frontend/e2e/showcase.mjs
+```
+
+實拍腳本在 1280px 與 375px Chrome 通過，四張 PNG 寫入 docs/screenshots。Demo 收到 Enter 後正常關閉，5173、8000、55432 均已停止監聽。驗收叢集亦以 pg_ctl -m fast -w stop 正常停機。遠端 CI 與 Docker 此輪未驗證。
