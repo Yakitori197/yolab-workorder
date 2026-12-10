@@ -1,6 +1,6 @@
 # YoLab 工單與品檢｜AI 交接
 
-2026-12-08（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M1 修訂抽驗通過，M2 複驗通過，M3 初驗有條件通過，修訂待抽驗。最新重跑指令見文末「M3 修訂」。M4 尚未開始。
+2026-12-10（Asia/Taipei）· Codex 實作，Claude Code 獨立驗收。M3 修訂抽驗通過，M4 接案 Demo 待驗收。最新啟動方式與重跑指令見 README 及文末「M4 Demo 交接」。
 
 ## 目標與版本
 
@@ -436,3 +436,39 @@ git status --porcelain
 - 同一副本執行 `python scripts/verify.py --browser`，退出 0。隔離 Chrome 實跑 360/768/1280 寬度、登入與改密碼、建單派工、人工品檢、AOI NG 重送、重工、66.67% 報表、CSV 下載、錯檔與確認匯入、撤銷、稽核、登出。U3 由瀏覽器腳本實際呼叫 simulate_aoi.py，輸出 AOI simulator replay OK。兩套驗證後副本的 git status --porcelain 無輸出。原始驗證紀錄在本機 D:/tools/yolab-workorder/m3-r1-verify.log 與 m3-r1-browser.log。
 - 完成後執行 `pg_ctl -D D:/tools/yolab-workorder/data -m fast -w stop`，輸出 server stopped；pg_isready 回 no response（退出 2），pg_ctl status 回 no server running（退出 3）。主 repo 交接檢查為 `git diff --check`、`git diff --check m3-data m3-review-1`、`git status --porcelain`，正常結果皆為無輸出。
 - U1 GitHub Actions、Ubuntu/PostgreSQL service container 僅 CI，目前未驗證。U2 Docker 與 Compose 待 M4。U4 大量資料壓測、U5 切換 Chrome 系統時區未驗證。下一步由 Claude Code 抽驗 m3-review-1。
+
+## M4 Demo 交接｜2026-12-10
+
+M4 依使用者決定收斂為接案作品集展示。驗收基準為 `m3-review-1`（acf008d），M3 報告的「附錄：M3 修訂抽驗」已判定通過。M4 最後提交由本機標籤 `m4-demo` 固定，可用 `git rev-parse 'refs/tags/m4-demo^{commit}'` 取得完整 SHA。
+
+| 交付 | 實作及驗收入口 |
+| --- | --- |
+| 先調整計畫 | `42389bc` 更新 PLAN 的 M4 列與延後項目。備份還原、完整版 SECURITY.md、CHANGELOG、無障礙細項稽核、反向代理 5 MiB 邊界、Docker/Compose 與離線 smoke、租約續約、大量資料效能、httpx2 相容性延後，原因為接案 Demo 不需要。 |
+| 一鍵啟動 | `feeeb97`、`6a24e2d`。由 D 槽 clone 根目錄執行 `python scripts/demo.py`。先依 README 備妥 Windows、Python 3.12、指定位置的 Node/npm、PostgreSQL 17 binaries。啟動器建立 .venv-demo、安裝鎖定依賴，初始化獨立 SCRAM 叢集（127.0.0.1:55432）、非超級使用者角色與固定 Demo 庫名。於本機 Demo 庫套用 Alembic 003，僅在初始化階段設 demo_marker，沿用 seed-demo 的 DEMO_MODE 與正式環境保護。 |
+| 客戶入口 | 中文 README 與英文說明、可客製項目、安全做法、啟動與操作方式、MIT LICENSE。`0cc39f5` 加入本輪 Playwright 產生的四張操作截圖，檔名為 docs/screenshots/m4-{orders,inspection,report,import}.png。 |
+| M3 帶入事項 | Smart App Control 的 psycopg 相容方式已寫在「本機環境與啟停」。Demo 子程序直接採 PSYCOPG_IMPL=python 與 EDB libpq。主檔與報表明細一次載入、兩分鐘租約及 httpx 棄用警告仍為已知限制。 |
+
+### 操作與重跑
+
+Demo 網址為 http://127.0.0.1:5173，API 在 8000。當畫面顯示 Demo ready，可依終端列出的 Accounts 路徑開啟憑證檔。檔案位於限制當前使用者與 SYSTEM 存取的外部目錄，請在本機閱讀。每家虛構公司有四個角色及六張工單。在啟動終端按 Enter，啟動器結束所啟動的應用程序、以 pg_ctl -m fast 停止專屬資料庫，下次開啟會延續資料。按 README 示範需固定的三個本機埠空閒。
+
+驗證套件另使用 5432 的 yolab_workorder_test，第一條 verify.py 會重建專用測試庫。試跑前依「本機環境與啟停」啟動並以 pg_isready 確認。請在 D 槽 checkout 根目錄依序執行：
+
+```powershell
+$env:PSYCOPG_IMPL='python'
+$env:PATH='D:\tools\pgsql\bin;'+$env:PATH
+python scripts/verify.py --reset-test-db
+if ($LASTEXITCODE) { throw 'Verification failed' }
+python scripts/verify.py --browser
+if ($LASTEXITCODE) { throw 'Browser failed' }
+& 'D:/tools/pgsql/bin/pg_ctl.exe' -D 'D:/tools/yolab-workorder/data' -m fast -w stop
+```
+
+### 本機結果
+
+- Windows PowerShell 5.1、Python 3.12、PostgreSQL 17.12，兩條 verify.py 命令均退出 0。兩份 pip-audit 均 No known vulnerabilities found，pip check、Ruff、Pyright、遷移往返至 003 (head)、wheel 建置及全新環境安裝後 ready 均通過。pytest 66 passed、1 則 Starlette httpx 棄用警告，行 98.38%、分支 93.42%。npm audit 為 0 vulnerabilities，ESLint、tsc、Vite build 通過，Vitest 20 passed，行 100%、分支 96.09%。
+- 隔離 Chrome 在真實本機 API、worker 與 PostgreSQL 上完成登入、建單、派工、送檢、360px 人工 OK、AOI NG 及重送、重工與完成，報表為 66.67%。CSV 下載、手機錯檔提示、確認匯入、模擬 AOI 重送、金鑰撤銷與登出通過。輸出包含 AOI simulator replay OK 及 M3 report / CSV / mobile / rejected duplicate / confirmed import OK。檢查截圖後複製至 docs/screenshots。原始驗證記錄在 D:/tools/yolab-workorder/m4-verify.log、m4-browser.log。
+- 從主 repo 以 git clone --no-local 建立 D:/tools/yolab-workorder/m4-clean，快轉到啟動器版本 6a24e2d，執行前 git status --porcelain 無輸出。以 Windows PowerShell 5.1 從該根目錄執行 README 的 `python scripts/demo.py`，成功初始化獨立庫、建立兩家公司並印出 URL 與 Accounts 檔案位置。本機驗證程式透過 5173 的前端代理，分別以兩家公司管理者登入，確認共八個帳號、各有六張工單且兩組工單 UUID 無交集，分別提交的報表工作均為 ready。
+- 按 Enter 後啟動器正常退出，三個 Demo 埠皆停止監聽。再次執行同一指令，兩次的憑證檔內容相同，兩家仍可登入且各六張工單，報表仍可產生，再按 Enter 正常停機。副本 git status --porcelain 無輸出。啟動紀錄在 D:/tools/yolab-workorder/m4-start-1.log 與 m4-start-2.log。5432 的驗收叢集亦依交接指令用 pg_ctl -m fast -w stop 停止，輸出 server stopped。
+- 適用範圍為 README 所列的 Windows 本機工具與目錄配置。每次啟動會核對 Python 依賴並執行 npm ci，須可取得鎖定套件。GitHub Actions 與 Ubuntu service container 僅 CI，未觀察到遠端執行。Docker/Compose、Chrome 系統時區切換與大量資料壓測未在本機驗證。
+- 本輪驗收版本只含本機 Git 提交。最後執行 git diff --check、git diff --check m3-review-1 HEAD 與 git status --porcelain，三者皆無輸出後建立 m4-demo，由 Claude Code 獨立驗收。

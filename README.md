@@ -19,7 +19,7 @@
 
 ## 啟動本機 Demo
 
-驗證環境為 Windows、Python 3.12、Node.js 26（含 npm，安裝在 `C:\Program Files\nodejs`）及 PostgreSQL 17 的 EDB Windows binaries（`D:\tools\pgsql\bin`）。使用一般 Windows 帳號，須能寫入 D 槽專案及 `D:\tools\yolab-workorder`。首次安裝依賴需要連網。請保留本機埠 5173、8000 與 55432。
+驗證環境為 Windows、Python 3.12、Node.js 26（含 npm，安裝在 `C:\Program Files\nodejs`）及 PostgreSQL 17 的 EDB Windows binaries（`D:\tools\pgsql\bin`）。使用一般 Windows 帳號，須能寫入 D 槽專案及 `D:\tools\yolab-workorder`。啟動時會依鎖檔安裝 Python 與 npm 依賴，請備妥網路連線。請保留本機埠 5173、8000 與 55432。
 
 將 repo clone 到 D 槽，在 clone 根目錄使用 PowerShell 執行下列指令。
 
