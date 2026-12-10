@@ -22,7 +22,10 @@ try {
       ),
       fullPage: true,
     });
+  const color = (element) =>
+    element.evaluate((node) => getComputedStyle(node).color);
   async function brand() {
+    assert.equal(await color(page.locator("header strong")), "rgb(0, 0, 0)");
     const logo = page.locator("header img[alt=YoLab]");
     await logo.waitFor();
     const [width, height, natural, overflow] = await logo.evaluate((img) => [
@@ -45,6 +48,7 @@ try {
     await page.locator("link[rel=icon]").getAttribute("href"),
     "/yolab-logo.png",
   );
+  assert.equal(await color(page.locator(".ticket b").first()), "rgb(20, 33, 31)");
   await shot("orders");
   const data = await (
     await page.request.get("http://127.0.0.1:5173/api/v1/factory")
@@ -91,6 +95,8 @@ try {
       .count(),
     5,
   );
+  for (const figure of await metrics.locator("strong").all())
+    assert.equal(await color(figure), "rgb(16, 88, 69)");
   await shot("report");
   await page.setViewportSize(mobile);
   await hit("匯入中心");

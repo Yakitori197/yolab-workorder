@@ -509,3 +509,12 @@ node frontend/e2e/showcase.mjs
 ```
 
 實拍腳本在 1280px 與 375px Chrome 通過，四張 PNG 寫入 docs/screenshots。Demo 收到 Enter 後正常關閉，5173、8000、55432 均已停止監聽。驗收叢集亦以 pg_ctl -m fast -w stop 正常停機。遠端 CI 與 Docker 此輪未驗證。
+
+## M4 頁首字色修訂 · 2026-12-10
+
+基準為 `m4-review-1`，本輪最終提交以本機標籤 `m4-review-2` 定位。
+
+- `frontend/src/style.css` 新增 `header strong { color: #000; }`。全域 strong 仍為 #12604f，商標 PNG 的 Git blob 與前一版相同。
+- 以 Windows PowerShell 5.1 執行 `python scripts/demo.py --showcase`，依前節設定 Accounts 檔案路徑後執行 `node frontend/e2e/showcase.mjs`。隔離 Chrome 核對 1280px 桌面、375px 手機及手機英文模式，頁首文字的實際字色均為 #000，圖像為 34 × 34 px，無橫向溢位。另核對工單號為 #14211f，良率與準時率數字為 #105845。沿用同一份種子資料重拍 README 的工單、品檢、報表及匯入預覽四張 PNG。Demo 正常停機，三個埠均釋放。
+- 第一次執行完整測試期間，原已啟動的 5432 測試叢集停機，pytest 出現連線錯誤。用 pg_ctl 啟動並以 pg_isready 確認接受連線後，依前節指令從頭重跑 `python scripts/verify.py --reset-test-db`，退出 0。pytest 66 passed、1 則既有 httpx 棄用警告，Vitest 20 passed，輸出 Verification completed。
+- 隨後執行 `python scripts/verify.py --browser`，退出 0，實際 Chrome 完成登入、工單與品檢流程及登出。測試叢集以 pg_ctl -m fast -w stop 正常關閉。兩份最終驗證紀錄位於 D:/tools/yolab-workorder/m4r2-reset-test-db.log 與 m4r2-browser.log。

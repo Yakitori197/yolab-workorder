@@ -28,6 +28,9 @@ strong {
   color: #12604f;
   gap: 6px;
 }
+header strong {
+  color: #000;
+}
 header span {
   border-left: 1px solid #c9d6d0;
   padding-left: 18px;
