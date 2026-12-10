@@ -14,3 +14,4 @@ demo-credentials.txt
 playwright-report/
 test-results/
 coverage.json
+.venv-demo/

@@ -152,6 +152,13 @@ Get-Content -Encoding UTF8 docs/PLAN.md
 
 Windows，驗收使用內建 Windows PowerShell 5.1，Python 3.12.0，Node 26.14.0、npm 11.21.3。新增工具、套件與暫存放 D 槽。從 [EDB Windows x64 binaries](https://www.enterprisedb.com/download-postgresql-binaries) 取得 17.12-3，SHA-256 `6ae2465747d38647b156ad2465b16a3e463e88e4b22bd8e154333144c7b04ef4` 與官方 .sha256 相符，解出 bin、lib、share 至 D:/tools/pgsql。postgres、initdb、pg_ctl --version 均 17.12。已使用 initdb（UTF8、locale C、SCRAM、yolab_local）初始化一次，勿重做。無 Windows 服務、未變更系統功能。
 
+本機的 Smart App Control 可能在 psycopg 載入 _psycopg DLL 時拒絕 psycopg_binary。若看到「DLL load failed while importing _psycopg」，在同一個 PowerShell 視窗執行以下兩行，再重跑原命令。psycopg 使用 Python 實作與 EDB 簽章的 libpq。M4 Demo 啟動器為自己的子程序設定這兩個值。
+
+```powershell
+$env:PSYCOPG_IMPL='python'
+$env:PATH='D:\tools\pgsql\bin;'+$env:PATH
+```
+
 資料目錄 D:/tools/yolab-workorder/data。psql 查證只聽 127.0.0.1:5432。開發庫 yolab_workorder 與專用空白起始測試庫 yolab_workorder_test 均已升至 001。wo_owner 擁有兩庫與資料表，wo_app 非擁有者，兩者均非 superuser 且無 BYPASSRLS。憑證檔位於 repo 外，限制目前 Windows 帳號讀取。下列為本機同一使用者的操作方式，無需印出密碼。
 
 ```powershell
