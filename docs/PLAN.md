@@ -18,13 +18,13 @@
 | 背景工作 | API 與獨立 worker 共用套件和 PostgreSQL 工作表，避免另維護 broker。短交易用 FOR UPDATE SKIP LOCKED 領取，租約逾時可重領，限三次、退避、失敗可見。完成時核對租約版本，唯一工作鍵防重複提交。 |
 | 維運 | JSON 日誌記 request ID、路由模板、狀態及耗時。獨立管理埠 /metrics 記請求、延遲、佇列深度及失敗數，禁用租戶、帳號等高基數標籤。/live 檢查程序，/ready 檢查資料庫與遷移。 |
 
-預計目錄為 backend（src、tests、alembic）、frontend、scripts、docs、.github/workflows。Compose 先等 db 健康，再單次遷移、冪等載入 Demo，最後啟動 web/API 與 worker。Demo 只綁 loopback，只有非正式環境、`DEMO_MODE=1` 且資料庫帶有獨立初始化的 Demo 標記時，才能載入種子。種子帳號首次建立時產生各自的隨機正式密碼（`must_change_password=false`），無 15 分鐘期限，重啟不重設。明文只存於本機受限 volume 的 `demo-credentials.txt`，禁止寫入日誌或版本庫。正式環境偵測 Demo 模式時拒絕啟動，禁用種子、要求 HTTPS 與外部注入密鑰。
+預計目錄為 backend（src、tests、alembic）、frontend、scripts、docs、.github/workflows。本機啟動器準備獨立 Demo 資料庫，套用遷移並載入種子後啟動 API、worker 與前端。Demo 只綁 loopback，只有非正式環境、`DEMO_MODE=1` 且資料庫帶有獨立初始化的 Demo 標記時，才能載入種子。種子帳號首次建立時產生各自的隨機正式密碼（`must_change_password=false`），無 15 分鐘期限，重啟不重設。明文只存於本機受限目錄 的 `demo-credentials.txt`，禁止寫入日誌或版本庫。正式環境偵測 Demo 模式時拒絕啟動，禁用種子、要求 HTTPS 與外部注入密鑰。
 
 管理埠只綁本機或 Compose 私有監控網路，不發布至宿主、不經公開代理。公開埠 /metrics 固定回 404。管理埠另驗專用 Bearer token，缺少或錯誤回 401，正確回 200，與 AOI 憑證不可混用。未設定密鑰時關閉管理埠。
 
 ### 登入與隔離
 
-- 公司代碼、帳號與密碼登入。公司內帳號唯一，單帳號單角色。無公開註冊，首位管理者由受控初始化建立。登入錯誤統一，未知帳號也執行雜湊比對。資料庫原子計數，按 IP 與公司加帳號兩個維度分別限制，預設每 15 分鐘 30／5 次失敗，超限 429。TRUSTED_PROXIES 預設空，只在連線端屬於指定 IP 或 CIDR 時由右向左解析 X-Forwarded-For，取首個不可信位址。格式無效退回連線端。M4 僅信任指定反向代理，代理須正確追加來源。
+- 公司代碼、帳號與密碼登入。公司內帳號唯一，單帳號單角色。無公開註冊，首位管理者由受控初始化建立。登入錯誤統一，未知帳號也執行雜湊比對。資料庫原子計數，按 IP 與公司加帳號兩個維度分別限制，預設每 15 分鐘 30／5 次失敗，超限 429。TRUSTED_PROXIES 預設空，只在連線端屬於指定 IP 或 CIDR 時由右向左解析 X-Forwarded-For，取首個不可信位址。格式無效退回連線端。本機 Demo 使用 loopback 直接連線。
 - 首位管理者由維運人員用 `python -m yolab_workorder.cli create-tenant --slug demo-a --admin admin` 建立，交易內建立公司與帳號，重複代碼拒絕。除上述 Demo 種子初建外，CLI 初始化、一般新帳號及管理者重設均只顯示一次隨機臨時密碼，15 分鐘過期，禁止寫入參數、日誌及稽核。重設即撤銷所有 session 與舊臨時密碼。首次驗證原子消耗臨時密碼，僅發 5 分鐘限改密碼 session，逾期須重設。
 - 自訂密碼限 12–128 字元，拒絕離線常見密碼與含公司代碼或帳號的值（忽略大小寫）。一般改密碼驗證按租戶及帳號獨立計數，15 分鐘錯 5 次後下次回 429 並撤銷當前 session。自行更改須驗證原密碼，首次改密碼使用上述受限 session。成功後撤銷所有 session 並重新登入。臨時與正式密碼均只存 Argon2id 雜湊。
 - 隨機 session 僅存摘要，登入換新，閒置 30 分鐘或滿 12 小時失效。Cookie 設 HttpOnly、SameSite=Lax，正式環境 Secure。限制同源，登入檢查 Origin，登入後所有變更另驗 CSRF token。角色或密碼變更、停權即撤銷全部 session，禁止移除最後一名有效管理者。
@@ -114,18 +114,21 @@
 | M1 骨架 | 後端與前端骨架、登入、公司與帳號管理、RBAC、RLS、遷移、日誌、指標、CI。真 PostgreSQL 測兩公司同名帳號、猜 ID 讀寫、偽造租戶、連線重用、缺上下文、角色越權、停權、限流、CSRF、管理埠隔離及憑證、臨時密碼並發與過期、強制改密碼及重設。測 Demo 種子資格、正式環境拒啟、20 分鐘後仍可登入與重啟不換密碼。 |
 | M2 核心 | 主檔、工單、歷程、人工及 AOI、稽核與基本操作頁。測所有非法轉移、並發結案與上傳、跨租戶外鍵、重送、撤銷及輪替到期邊界、時鐘容差、取消權限與歷程、本人及他人已結案讀取、稽核不可刪。 |
 | M3 資料 | worker、匯入預覽與確認、報表及 CSV、兩家合成資料、AOI 模擬腳本。測失敗重領、錯檔零寫入、撤權後下載、公式注入、非 UTF-8 的 cp950 中文檔與 BOM、跨日、提前完成分母案例。分別驗證取消單不進準時率分母，以及取消前的 NG 仍計入良率、工站與產品不良排行，明細與 CSV 保留狀態。 |
-| M4 交付 | 雙語、手機、無障礙收尾。Playwright 實跑登入→建單→派工送檢→AOI→良率、錯檔、手機人工品檢，留實際截圖。Compose Demo、備份還原、雙語 README、MIT LICENSE、CHANGELOG、SECURITY.md。 |
+| M4 接案 Demo 交付 | 從乾淨 clone 依 README 啟動雙公司本機 Demo。以 Playwright 驗證登入、建單、派工送檢、手機人工品檢、AOI 上傳與報表。交付中文與英文介紹、四張操作截圖、客製項目及 MIT LICENSE。 |
 
 ### 跨階段品質要求
 
 - M1 第一筆提交加入 .gitattributes，預設 `* text=auto eol=lf`、`*.ps1 text eol=crlf`，XLSX、PNG、JPEG 等各自標 binary。CI 掃描所有追蹤的 .sh，含 CR 即失敗。
 - M1 起 GitHub Actions 設 PR、push、手動觸發，唯讀權限，無部署。Ubuntu 真 PostgreSQL service 跑 pytest 與空庫 upgrade head → downgrade -1 → upgrade head；Windows 跑可攜檢查。Ruff、Pyright、ESLint、tsc、Vitest、coverage、前後端 build。提議後端及前端行覆蓋率各至少 90%，分支各至少 80%，分開檢查。禁止靠 skip、改測試或降門檻過關。
-- Hatchling 建 wheel，乾淨環境安裝測試。Python 正式與開發依賴各鎖版本和雜湊，兩份皆跑 python -m pip_audit。npm ci 使用 package-lock，npm audit 包含開發依賴，最低 low。任何公告、稽核失敗或未能完成均阻擋。M4 加 E2E、Docker 建置及無外網 smoke，映像斷網檢查 /live 與無 DB 的 /ready，再於隔離內網測完整 Demo。
-- M4 以全新 clone 照抄雙語 README 的一鍵指令驗證，文件含問題、截圖、架構圖、權限、API 範例與限制。備份腳本僅接受帶標記的拋棄式 Demo 庫，停 web 與 worker、保持 db 就緒，先記各表筆數與排序內容摘要，再 pg_dump、驗證備份、清空測試庫、還原、逐表比對、重啟並查健康。備份失敗禁止清空，差異須非零退出。
+- Hatchling 建 wheel，乾淨環境安裝測試。Python 正式與開發依賴各鎖版本和雜湊，兩份皆跑 python -m pip_audit。npm ci 使用 package-lock，npm audit 包含開發依賴，最低 low。任何公告、稽核失敗或未能完成均阻擋。M4 以既有 E2E 和乾淨 clone 實測作為交付依據。
 - 每次紀錄本機、CI 實跑及未驗證項目。遠端尚未獲准時只交付 workflow，實際 run 另待授權。
 
 ### M2 驗收後續
 
 - M2 的 `/api/v1` 目前僅接受 JSON 業務資料，本文預設上限 64 KiB，啟動前以正整數 `API_MAX_BODY_BYTES` 指定位元組數。所有此路徑下的請求都檢查宣告長度與實際串流，避免更換 Content-Type 繞過。超限回 HTTP 413 及 `{"detail":"payload_too_large"}`。
-- M3 只為匯入上傳路由另設 5 MiB，保留其他路由原上限。M4 反向代理同步設定並驗證兩個邊界。
+- M3 只為匯入上傳路由另設 5 MiB，保留其他路由原上限。代理層驗證列入延後項目。
 - M3 工作台加入伺服器端分頁及狀態、工站、日期篩選。報表依公司時區分日，測試瀏覽器與公司跨日差異。新增遷移時同步更新 `EXPECTED_HEAD`，追蹤 Starlette TestClient 的 httpx 棄用警告並評估相容版本。
+
+## 延後項目
+
+原因為接案 Demo 不需要。延後備份還原、完整版 SECURITY.md、CHANGELOG、無障礙細項稽核、反向代理 5 MiB 邊界驗證、Docker Compose、Docker 映像與離線 smoke、租約續約、大量資料效能壓測、httpx2 相容性。Docker 引擎在本機無法啟動。README 說明安全做法與本機使用限制。
