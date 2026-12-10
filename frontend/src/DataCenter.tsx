@@ -272,7 +272,7 @@ export default function DataCenter({
           <div className="bar">
             <small>
               {k.start} – {k.end} · {k.zone} · {t("快照", "Snapshot")}{" "}
-              {new Date(k.as_of).toLocaleString(undefined, {
+              {new Date(k.as_of).toLocaleString(t("zh-TW", "en-US"), {
                 timeZone: k.zone,
               })}
             </small>

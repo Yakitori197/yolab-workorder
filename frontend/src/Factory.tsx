@@ -81,11 +81,6 @@ const statuses = [
   "completed",
   "cancelled",
 ];
-const time = (s: string) =>
-  new Date(s).toLocaleString(document.documentElement.lang, {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
 function local(s: string) {
   const date = new Date(s);
   return new Date(+date - date.getTimezoneOffset() * 60000)
@@ -101,6 +96,11 @@ function form(e: FormEvent<HTMLFormElement>) {
 }
 
 export default function Factory({ role, t, call, run }: Props) {
+  const time = (s: string) =>
+    new Date(s).toLocaleString(t("zh-TW", "en-US"), {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
   const admin = role === "admin",
     manager = admin || role === "supervisor",
     quality = admin || role === "inspector";
@@ -512,7 +512,15 @@ export default function Factory({ role, t, call, run }: Props) {
           <dl>
             {kinds.map((k) => (
               <div key={k}>
-                <dt>{labels[k]}</dt>
+                <dt>
+                  {
+                    {
+                      products: t("產品", "Product"),
+                      stations: t("工站", "Station"),
+                      customers: t("客戶", "Customer"),
+                    }[k]
+                  }
+                </dt>
                 <dd>{master(o, k)}</dd>
               </div>
             ))}

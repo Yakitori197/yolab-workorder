@@ -108,6 +108,8 @@ try {
   await page.getByLabel(/新密碼/).fill(newpw);
   await page.getByText("儲存密碼").click();
   await login(newpw);
+  await page.getByRole("heading",{name:"工單列表"}).waitFor();
+  await page.getByRole("button",{name:"我的帳號",exact:true}).click();
   await page.locator("article").waitFor();
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByLabel("帳號", { exact: true }).fill("line01");

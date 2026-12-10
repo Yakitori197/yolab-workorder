@@ -68,11 +68,7 @@ async function click(name: string | RegExp) {
   await idle();
 }
 async function start(responses: unknown[], role = "admin") {
-  const queue = [
-    { ...boss, role },
-    ...(role === "admin" ? [[boss]] : []),
-    ...responses,
-  ];
+  const queue = [{ ...boss, role }, ...responses];
   const fetch = vi.fn(async () => {
     const value = queue.shift();
     if (value === undefined) throw Error("unexpected request");
@@ -82,7 +78,10 @@ async function start(responses: unknown[], role = "admin") {
   });
   vi.stubGlobal("fetch", fetch);
   render(<App />);
-  await click("工單工作台");
+  if (role === "admin") {
+    await screen.findByText("工單列表");
+    await idle();
+  } else await click("工單工作台");
   return fetch;
 }
 afterEach(() => {
@@ -107,6 +106,7 @@ it("creates, edits, assigns and progresses an order", async () => {
     ...sequence("completed"),
     db,
     detail("completed"),
+    [boss],
   ]);
   fill("搜尋工單", "missing");
   expect(screen.getByText("目前沒有符合條件的工單。")).toBeTruthy();

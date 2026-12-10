@@ -32,7 +32,6 @@ export default function App() {
   const reset = () => {
     identify(null);
     workspace(false);
-    workspace(false);
     list([]);
     reveal("");
     change(false);
@@ -129,8 +128,7 @@ export default function App() {
   }
   async function enter(session: Me) {
     identify(session);
-    if (session.role === "admin" && !session.restricted)
-      list(await call<User[]>("users"));
+    workspace(session.role === "admin" && !session.restricted);
   }
   useEffect(() => {
     void run(async () => enter(await call<Me>("me")), true);
@@ -177,9 +175,7 @@ export default function App() {
     <div className="shell">
       <header>
         <strong>
-          <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
-            <path fill="currentColor" d="M1 2h8l7 11 7-11h8L20 19v11h-8V19z" />
-          </svg>
+          <img src="/yolab-logo.png" alt="YoLab" width="34" height="34" />
           YoLab
         </strong>
         <span>{t("工單與品檢", "Work orders & quality")}</span>
@@ -264,11 +260,15 @@ export default function App() {
               </b>
               {!me.restricted && !changing && (
                 <button
-                  onClick={() => {
-                    workspace(!floor);
-                    reveal("");
-                    notify("");
-                  }}
+                  onClick={() =>
+                    void run(async () => {
+                      if (floor && me.role === "admin")
+                        list(await call<User[]>("users"));
+                      workspace(!floor);
+                      reveal("");
+                      notify("");
+                    })
+                  }
                 >
                   {floor
                     ? t("我的帳號", "My account")

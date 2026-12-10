@@ -1,3 +1,5 @@
+<img src="frontend/public/yolab-logo.png" width="64" height="64" alt="YoLab">
+
 # YoLab 工單與品檢管理系統
 
 工單交給誰、哪一站判了 NG、退回重工後能否準時交貨？這套給中小工廠的工作台把 Excel／CSV 匯入、工單派工、手機人工品檢與 AOI 上傳串在同一張工單上。主管可從良率與準時率報表點回工單，查看每輪檢測與處理歷程。
@@ -26,6 +28,8 @@
 ```powershell
 python scripts/demo.py
 ```
+
+已有舊版 Demo 資料時，執行 `python scripts/demo.py --showcase` 可在獨立目錄啟動新版展示資料。兩個目錄各自保留帳號與工單。
 
 看到 `Demo ready` 後開啟 **http://127.0.0.1:5173**。用記事本開啟終端顯示的 `Accounts` 檔案。每列依序是公司代碼、帳號、密碼。用 `demo` 公司的 `admin` 登入即可體驗完整流程。另一家公司為 `demo-b`，兩家公司各有管理者、主管、作業員與品檢員帳號。
 

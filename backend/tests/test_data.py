@@ -283,7 +283,11 @@ def test_two_demos(tmp_path, monkeypatch):
         assert login(b, slug, name, password).is_success
         data = get(b, "/factory")
         assert len(data["orders"]) == 6
-        assert all(x["name"].startswith(slug + " ") for x in data["products"])
+        prefix = "星禾" if slug == "demo" else "澄月"
+        assert {p["name"] for p in data["products"]} == {
+            prefix + "精密定位環",
+            prefix + "耐磨導套",
+        }
         groups.append({o["order_no"]: o["id"] for o in data["orders"]})
     assert len(groups) == 2 and groups[0].keys() == groups[1].keys()
     assert set(groups[0].values()).isdisjoint(groups[1].values())

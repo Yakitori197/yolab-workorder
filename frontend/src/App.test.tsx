@@ -17,6 +17,13 @@ const boss = {
   active: true,
 };
 const worker = { ...boss, login: "lee", id: "2", role: "operator" };
+const emptyFloor = {
+  orders: [],
+  products: [],
+  stations: [],
+  customers: [],
+  operators: [],
+};
 const people = [boss, worker];
 function mock(...queue: unknown[]) {
   const fetch = vi.fn(async () => {
@@ -72,9 +79,13 @@ it.each([false, true])(
 it.each([true, false])(
   "requires new password before access %s",
   async (restricted) => {
-    mock({ ...boss, restricted }, ...(restricted ? [] : [people]), {
-      ok: true,
-    });
+    mock(
+      { ...boss, restricted },
+      ...(restricted ? [] : [emptyFloor, emptyFloor]),
+      {
+        ok: true,
+      },
+    );
     await idle();
     if (!restricted) {
       await click("修改密碼");
@@ -92,6 +103,7 @@ it.each([true, false])(
 it("manages accounts with CSRF and explicit reset confirmation", async () => {
   const fetch = mock(
     boss,
+    emptyFloor,
     people,
     { temporary: "one-time" },
     people,
@@ -105,6 +117,9 @@ it("manages accounts with CSRF and explicit reset confirmation", async () => {
     {},
   );
   await idle();
+  await screen.findByText("工單列表");
+  await click("我的帳號");
+  await screen.findByText("帳號管理");
   fill("帳號", "jun");
   fill("角色", "inspector");
   await click("新增帳號");

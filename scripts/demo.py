@@ -1,5 +1,6 @@
 """Start a local Windows portfolio demo. Run from a D-drive checkout."""
 
+import argparse
 import contextlib
 import json
 import msvcrt
@@ -24,13 +25,13 @@ DB = "yolab_workorder_demo"
 URL = "http://127.0.0.1:5173"
 
 
-def private_directory():
+def private_directory(showcase):
     identity = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"])
     match = re.search(rb"S-1-[0-9-]+", identity)
     if not match:
         raise SystemExit("Cannot identify the current Windows user")
     sid = match[0].decode("ascii")
-    state = verify.tools / ("demo-" + sid)
+    state = verify.tools / (("demo-showcase-" if showcase else "demo-") + sid)
     if state.resolve().is_relative_to(ROOT.resolve()):
         raise SystemExit("Demo state must be outside the checkout")
     state.mkdir(parents=True, exist_ok=True)
@@ -266,7 +267,11 @@ def main():
     for exe in (PG / "pg_ctl.exe", verify.node / "npm.cmd"):
         if not exe.is_file():
             raise SystemExit(f"Missing prerequisite: {exe}")
-    state = private_directory()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--showcase", action="store_true", help="Use a separate showcase data directory"
+    )
+    state = private_directory(parser.parse_args().showcase)
     with (state / "launcher.lock").open("a+b") as lock:
         lock.seek(0)
         try:
