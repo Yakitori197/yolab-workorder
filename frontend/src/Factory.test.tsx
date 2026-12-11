@@ -86,6 +86,8 @@ async function start(responses: unknown[], role = "admin") {
 }
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -374,4 +376,61 @@ it("requests server pages with date, station and status filters", async () => {
     expect.anything(),
   );
   await click("上一頁");
+});
+
+it("shows English import validation, file selection and job errors", async () => {
+  const fetch = await start([
+    db, dated,
+    { ...readyJob, result: { issues: [{ row: 4, column: "code", code: "INVALID" }] } },
+    { id: "failed", state: "failed" },
+  ]);
+  await click("English");
+  await click("Import");
+  const input = screen.getByLabelText(/File · CSV/) as HTMLInputElement;
+  expect(screen.getByText(/No file selected/)).toBeTruthy();
+  const file = new File(["x"], "demo.xlsx");
+  fireEvent.change(input, { target: { files: [file] } });
+  // jsdom builds FormData from its native file list, ignoring fireEvent's override.
+  vi.spyOn(FormData.prototype, "get").mockReturnValue(file);
+  expect(screen.getByText(/demo.xlsx/)).toBeTruthy();
+  fireEvent.submit(input.form!);
+  await idle();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining("fmt=xlsx"), expect.anything());
+  expect(screen.getByText(/Check required fields/)).toBeTruthy();
+  fireEvent.submit(input.form!);
+  await idle();
+  expect(screen.getByText(/Processing failed/)).toBeTruthy();
+  fireEvent.change(input, { target: { files: [] } });
+  expect(screen.getByText(/No file selected/)).toBeTruthy();
+});
+
+it("keeps an invalid English local due date out of the API", async () => {
+  const fetch = await start([db, order, db, detail("pending")]);
+  await click("English");
+  await click("New order");
+  const product = screen.getByLabelText("Products") as HTMLSelectElement;
+  fireEvent.invalid(product);
+  expect(product.validationMessage).toContain("required");
+  fireEvent.input(product, { target: { value: "x" } });
+  expect(product.validationMessage).toBe("");
+  fill("Order no.", "DEMO-1");
+  fill("Stations", "x");
+  fill("Customers", "x");
+  for (const invalid of ["bad date", "2027-02-30 17:00"]) {
+    fill("Due (local time)", invalid);
+    fireEvent.submit(product.form!);
+    await idle();
+    expect(screen.getByRole("alert").textContent).toContain("dates");
+  }
+  fill("Due (local time)", "2027-02-28 17:00");
+  await click("Save order");
+  expect(fetch).toHaveBeenCalledWith("/api/v1/orders", expect.anything());
+});
+
+it("translates the order filters, overdue status and an unavailable service", async () => {
+  await start([{ ...dated, orders: [{ ...order, due_at: "2001-01-01T00:00:00Z" }] }, 503]);
+  await click("English");
+  expect(screen.getByText("Overdue")).toBeTruthy();
+  await click("Search");
+  expect(screen.getByRole("alert").textContent).toContain("connection");
 });

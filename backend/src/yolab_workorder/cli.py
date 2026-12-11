@@ -11,6 +11,19 @@ from .demo import populate
 from .identity import Account, Code, create_user, production
 
 
+def demo_company(c, slug, name, lang):
+    tenant = c.scalar(
+        text("insert into tenants(slug,name) values(:slug,:name) returning id"),
+        {"slug": slug, "name": name},
+    )
+    accounts = {
+        role: create_user(c, tenant, Account(login=role, role=role), seed=True)
+        for role in ("admin", "supervisor", "operator", "inspector")
+    }
+    populate(c, tenant, slug, lang)
+    return accounts
+
+
 def main(args: list[str] | None = None):
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(required=True, dest="action")
@@ -19,6 +32,7 @@ def main(args: list[str] | None = None):
     create.add_argument("--admin", required=True)
     seed = commands.add_parser("seed-demo")
     seed.add_argument("--directory", type=Path, required=True)
+    seed.add_argument("--lang", choices=("zh", "en"), default="zh")
     opts = parser.parse_args(args)
     prod = production()
     engine = create_engine(os.environ["MIGRATION_URL"], hide_parameters=True)
@@ -44,19 +58,15 @@ def main(args: list[str] | None = None):
                     raise RuntimeError("Demo credentials unavailable")
                 return
             entries = []
-            for slug, name in (("demo", "星禾試製"), ("demo-b", "澄月試製")):
-                tenant = c.scalar(
-                    text(
-                        "insert into tenants(slug,name) values(:slug,:name) returning id"
-                    ),
-                    {"slug": slug, "name": name},
-                )
-                for role in ("admin", "supervisor", "operator", "inspector"):
-                    secret = create_user(
-                        c, tenant, Account(login=role, role=role), seed=True
-                    )
+            companies = (
+                ("Demo Lumen Works", "Demo Quill Works")
+                if opts.lang == "en"
+                else ("星禾試製", "澄月試製")
+            )
+            for slug, name in zip(("demo", "demo-b"), companies, strict=True):
+                accounts = demo_company(c, slug, name, opts.lang)
+                for role, secret in accounts.items():
                     entries.append(f"{slug} {role} {secret}\n")
-                populate(c, tenant, slug)
             with open(
                 path, "x", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)
             ) as file:

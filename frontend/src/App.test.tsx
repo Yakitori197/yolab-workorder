@@ -41,6 +41,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  localStorage.clear();
+  history.replaceState(null, "", "/");
 });
 const click = async (name: string) => {
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -163,3 +165,45 @@ it.each([401, 403, 409, 422, 429, 503])(
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
   },
 );
+
+
+it("uses the requested language, remembers changes and validates English fields", async () => {
+  history.replaceState(null, "", "/?lang=en");
+  mock(401);
+  await idle();
+  const login = screen.getByLabelText("Login") as HTMLInputElement;
+  fireEvent.invalid(login);
+  expect(login.validationMessage).toBe("This field is required.");
+  fireEvent.input(login, { target: { value: "!" } });
+  fireEvent.invalid(login);
+  expect(login.validationMessage).toContain("format");
+  expect(localStorage.getItem("lang")).toBe("en");
+  await click("Chinese");
+  expect(location.search).toBe("?lang=zh");
+  expect(localStorage.getItem("lang")).toBe("zh");
+  expect(document.title).toBe("YoLab 工單與品檢");
+});
+
+it("keeps the language switch usable when storage is blocked", async () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error(); });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error(); });
+  mock(401);
+  await idle();
+  await click("English");
+  expect(document.documentElement.lang).toBe("en");
+});
+
+it("uses stored English for errors and honors an explicit Chinese URL", async () => {
+  localStorage.setItem("lang", "en");
+  mock(401, 401);
+  await idle();
+  fireEvent.submit(screen.getByLabelText("Company code").closest("form")!);
+  expect((await screen.findByRole("alert")).textContent).toContain("credentials");
+  cleanup();
+  history.replaceState(null, "", "/?lang=zh");
+  mock(401);
+  await idle();
+  const company = screen.getByLabelText("公司代碼") as HTMLInputElement;
+  fireEvent.invalid(company);
+  expect(company.validity.customError).toBe(false);
+});

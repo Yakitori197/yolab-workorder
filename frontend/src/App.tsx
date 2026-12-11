@@ -20,7 +20,15 @@ const fields = (event: FormEvent<HTMLFormElement>) => {
 import Factory from "./Factory";
 export default function App() {
   const [floor, workspace] = useState(false);
-  const [en, language] = useState(false);
+  const [en, language] = useState(() => {
+    const requested = new URLSearchParams(location.search).get("lang");
+    if (requested === "en" || requested === "zh") return requested === "en";
+    try {
+      return localStorage.getItem("lang") === "en";
+    } catch {
+      return false;
+    }
+  });
   const [me, identify] = useState<Me | null>(null);
   const [people, list] = useState<User[]>([]);
   const [changing, change] = useState(false);
@@ -28,7 +36,8 @@ export default function App() {
   const [secret, reveal] = useState("");
   const [busy, wait] = useState(true);
   const t = (zh: string, english: string) => (en ? english : zh);
-  const label = (role: Role) => (en ? role : names[role]);
+  const label = (role: Role) =>
+    t(names[role], role === "admin" ? "Administrator" : role[0].toUpperCase() + role.slice(1));
   const reset = () => {
     identify(null);
     workspace(false);
@@ -135,6 +144,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     document.documentElement.lang = en ? "en" : "zh-Hant";
+    document.title = en ? "YoLab Work orders & quality" : "YoLab 工單與品檢";
+    try {
+      localStorage.setItem("lang", en ? "en" : "zh");
+    } catch {
+      // The URL remains usable when browser storage is blocked.
+    }
   }, [en]);
 
   function access(user: User, role: Role, active: boolean) {
@@ -181,14 +196,37 @@ export default function App() {
         <span>{t("工單與品檢", "Work orders & quality")}</span>
         <button
           onClick={() => {
+            const url = new URL(location.href);
+            url.searchParams.set("lang", en ? "zh" : "en");
+            history.replaceState(null, "", url);
             language(!en);
             notify("");
           }}
         >
-          {t("English", "繁中")}
+          {t("English", "Chinese")}
         </button>
       </header>
-      <main aria-busy={busy}>
+      <main
+        aria-busy={busy}
+        onInvalidCapture={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
+            field.setCustomValidity("");
+            if (en) {
+              field.setCustomValidity(
+                field.validity.valueMissing
+                  ? "This field is required."
+                  : "Check the format or allowed range for this field.",
+              );
+            }
+          }
+        }}
+        onInputCapture={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)
+            field.setCustomValidity("");
+        }}
+      >
         {message && <p role="alert">{message}</p>}
         {!me ? (
           <section className="gate">

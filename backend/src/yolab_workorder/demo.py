@@ -5,10 +5,40 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from .factory import Command, Reading, advance, event, kinds, one, record, rows
+from .factory import (
+    Command,
+    MachineReading,
+    Reading,
+    advance,
+    event,
+    kinds,
+    one,
+    record,
+    rows,
+)
 
 
-def populate(c, t, slug):
+def replay_defect(c, tenant, order, admin_id):
+    # The synthetic device only needs a historical identity, never a usable key.
+    key_id = c.scalar(
+        text("""insert into api_keys(tenant_id,prefix,digest,slot,created_by,revoked_at)
+        values(:t,:prefix,'disabled','current',:admin,now()) returning id"""),
+        {"t": tenant, "prefix": uuid4().hex, "admin": admin_id},
+    )
+    reading = MachineReading(
+        order_no=order["order_no"],
+        round=order["round"],
+        event_id=uuid4().hex,
+        result="NG",
+        defect_code="surface-scratch",
+        inspected_at=c.scalar(text("select clock_timestamp()")),
+    )
+    receipt = record(c, tenant, reading, kid=key_id)
+    if record(c, tenant, reading, kid=key_id) != receipt:
+        raise RuntimeError("AOI replay returned a different receipt")
+
+
+def populate(c, t, slug, lang="zh"):
     users = {
         x["role"]: x["id"]
         for x in rows(c, "select role,id from users where tenant_id=:t", t=t)
@@ -23,6 +53,17 @@ def populate(c, t, slug):
         "stations": [("CNC-01", "數控車削一站"), ("QC-02", "尺寸品檢站")],
         "customers": [("KH-01", "科衡傳動工業"), ("YS-02", "遠杉自動化")],
     }
+    english = lang == "en"
+    if english:
+        brand = "Quill" if slug == "demo-b" else "Lumen"
+        masters = {
+            "products": [
+                ("DM-R42", f"Demo {brand} Ring"),
+                ("DM-B18", f"Demo {brand} Bushing"),
+            ],
+            "stations": [("DM-CNC1", "Demo Turning"), ("DM-QC2", "Demo Gauge Check")],
+            "customers": [("DM-F01", "Demo Finch"), ("DM-A02", "Demo Aster")],
+        }
     for n, (age, due) in enumerate(
         [(9, -8), (7, -6), (5, -4), (3, -1), (1, 2), (0, 4)], start=1
     ):
@@ -60,6 +101,9 @@ def populate(c, t, slug):
             bad = n in (2, 4)
             for sample in range(1 if n == 5 else 3):
                 defect = bad and sample == 2
+                if english and n == 4 and defect:
+                    replay_defect(c, t, order, admin.id)
+                    continue
                 record(
                     c,
                     t,
@@ -68,14 +112,23 @@ def populate(c, t, slug):
                         round=1,
                         event_id=uuid4().hex,
                         result="NG" if defect else "OK",
-                        defect_code="scratch" if defect else None,
+                        defect_code=("edge-burr" if english else "scratch")
+                        if defect
+                        else None,
                     ),
                     uid=users["inspector"],
                 )
             if bad:
-                returned = move(order, "return", reason="表面刮痕")
+                reason = "Remove edge burr" if n == 2 else "Polish surface scratch"
+                returned = move(
+                    order, "return", reason=reason if english else "表面刮痕"
+                )
                 if n == 2:
-                    move(returned, "cancel", reason="試製結束")
+                    move(
+                        returned,
+                        "cancel",
+                        reason="Demo pilot run ended" if english else "試製結束",
+                    )
             elif n < 5:
                 move(order, "complete")
 

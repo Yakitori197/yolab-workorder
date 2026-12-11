@@ -254,3 +254,68 @@ section.factory {
     padding: 10px;
   }
 }
+
+html:lang(en) .center label:has(input[type="file"]) {
+  position: relative;
+}
+html:lang(en) .center input[type="file"] {
+  position: absolute;
+  inset: auto 0 0;
+  height: 46px;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-name {
+  display: block;
+  padding: 9px 14px;
+  border: 1px solid #a7bbb4;
+  border-radius: 7px;
+  font-weight: 400;
+}
+.file-name b {
+  color: #12604f;
+  margin-right: 8px;
+}
+input:focus-visible + .file-name {
+  outline: 3px solid #b3610a;
+  outline-offset: 2px;
+}
+
+html:lang(en) .factory .order-filters > input {
+  flex-basis: 186px;
+}
+@media (min-width: 1020px) {
+  html:lang(en) .factory .order-filters {
+    display: grid;
+    grid-template-columns: 1fr 144px 144px 132px 132px auto;
+    gap: 8px;
+  }
+  html:lang(en) .factory .order-filters > input {
+    padding-inline: 9px;
+  }
+}
+html:lang(en) .factory .order-filters > select {
+  min-width: 144px;
+}
+html:lang(en) .factory .order-filters label input {
+  padding-inline: 9px;
+}
+@media (max-width: 680px) {
+  html:lang(en) .factory .order-filters > input {
+    flex-basis: 100%;
+  }
+  html:lang(en) .factory .order-filters > select {
+    min-width: 138px;
+    padding-inline: 6px;
+  }
+  html:lang(en) nav button {
+    font-size: 14px;
+    padding-inline: 7px;
+  }
+  html:lang(en) .factory dd {
+    text-wrap: balance;
+  }
+  html:lang(en) .factory .entry b {
+    display: block;
+  }
+}

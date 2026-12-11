@@ -518,3 +518,24 @@ node frontend/e2e/showcase.mjs
 - 以 Windows PowerShell 5.1 執行 `python scripts/demo.py --showcase`，依前節設定 Accounts 檔案路徑後執行 `node frontend/e2e/showcase.mjs`。隔離 Chrome 核對 1280px 桌面、375px 手機及手機英文模式，頁首文字的實際字色均為 #000，圖像為 34 × 34 px，無橫向溢位。另核對工單號為 #14211f，良率與準時率數字為 #105845。沿用同一份種子資料重拍 README 的工單、品檢、報表及匯入預覽四張 PNG。Demo 正常停機，三個埠均釋放。
 - 第一次執行完整測試期間，原已啟動的 5432 測試叢集停機，pytest 出現連線錯誤。用 pg_ctl 啟動並以 pg_isready 確認接受連線後，依前節指令從頭重跑 `python scripts/verify.py --reset-test-db`，退出 0。pytest 66 passed、1 則既有 httpx 棄用警告，Vitest 20 passed，輸出 Verification completed。
 - 隨後執行 `python scripts/verify.py --browser`，退出 0，實際 Chrome 完成登入、工單與品檢流程及登出。測試叢集以 pg_ctl -m fast -w stop 正常關閉。兩份最終驗證紀錄位於 D:/tools/yolab-workorder/m4r2-reset-test-db.log 與 m4r2-browser.log。
+
+## M5 英文版 · 2026-12-11
+
+基準為 `m4-review-3`（8f78c6a），本機標籤為 `m5-english`。
+
+- 沿用 `t(zh, en)`。首次預設中文，網址 `?lang=en` 或 `?lang=zh` 優先，切換後以 localStorage 記住語言。英文日期欄使用明確的年月日格式，避免瀏覽器依作業系統語系顯示中文提示。五種報表 CSV 以 `?lang=en` 取得英文欄名，未指定時保留原欄名。
+- 在專案根目錄執行 `python scripts/demo.py --showcase --lang en`，開啟 http://127.0.0.1:5173/?lang=en 。帳密位置見啟動器 Accounts。英文展示資料保存在 `D:/tools/yolab-workorder/demo-showcase-en-<SID>`，與中文目錄分開。資料庫仍為 003，無遷移、無新增相依套件。
+- Demo Lumen Works 與 Demo Quill Works 各六張工單。WO-002 退回後取消，WO-004 的模擬 AOI NG 事件送出後再重送一次，只留下單筆結果，WO-005 可試手機品檢。報表選首次啟動日往前 14 天至當日，初始良率 11/13（84.62%），準時率 2/3（66.67%）。從不良明細可回查 WO-004。產品匯入使用 `samples/products-en.csv`，預覽只標出第 4 列重複的 DM-S21。
+- 英文 README 與四張實拍圖位於 `README.en.md` 和 `docs/screenshots/en-*.png`。重拍時啟動尚未修改的英文展示資料，將 `DEMO_CREDENTIALS_FILE` 設為上述 Accounts 檔案路徑，再執行 `node frontend/e2e/english.mjs`。實拍不提交品檢，桌面寬 1280px、手機寬 360px。按 Enter 正常結束 Demo。
+
+### 本機驗證
+
+依「本機環境與啟停」啟動 PostgreSQL 17，確認 `pg_isready -h 127.0.0.1 -p 5432` 接受連線後執行以下指令。
+
+- `python scripts/verify.py --reset-test-db` 退出 0。pytest 68 passed，行 98.53%、分支 94.12%，有 1 則既有 Starlette/httpx 棄用警告。Vitest 26 passed，行 100%、分支 98.43%。覆蓋率門檻不變，套件稽核、靜態檢查、遷移往返、wheel 安裝啟動與前端建置均通過。
+- `python scripts/verify.py --browser` 退出 0。保留既有中文流程。英文流程在專用測試庫另建公司，以 Chrome 檢查 20 個畫面與狀態的 `document.body.innerText`、控制項提示及橫向溢位，未發現中日韓文字。涵蓋登入、空清單、工單與歷程、360px 送出 NG、報表回查與五種 CSV、匯入、主檔、AOI 金鑰、稽核、帳號管理、重複帳號錯誤與改密碼頁。失敗時會列出含中日韓文字的行。
+- 驗證叢集已用 pg_ctl 正常停止，5173、8000、9100、5432、55432 均無監聽。
+
+### 已知限制
+
+本機 Windows 展示使用合成資料和模擬 AOI，未連接真機或執行遠端 CI。切換語言不翻譯使用者輸入與既有資料。展示資料會保留，日期以首次建立日為準。首次啟動期間曾出現一次 Windows 連線重設訊息（WinError 10054），隨後正常就緒，實拍與操作均通過。

@@ -129,6 +129,14 @@ export default function Factory({ role, t, call, run }: Props) {
     keys: t("AOI 金鑰", "AOI keys"),
     audit: t("稽核", "Audit"),
   };
+  const historyLabels: Record<string, string> = {
+    assign: t("派工", "Assigned"),
+    start: t("開工", "Started"),
+    submit: t("送檢", "Sent for inspection"),
+    return: t("退回重工", "Returned for rework"),
+    cancel: t("取消工單", "Cancelled"),
+    complete: t("確認完成", "Completed"),
+  };
   const [data, set] = useState<Data>();
   const [tab, select] = useState("orders");
   const [detail, show] = useState<Detail>();
@@ -300,12 +308,12 @@ export default function Factory({ role, t, call, run }: Props) {
               </button>
             )}
           </div>
-          <div className="inline">
+          <div className="inline order-filters">
             <input
               aria-label={t("搜尋工單", "Search orders")}
               placeholder={t(
                 "搜尋單號、料號或工站",
-                "Order, product or station",
+                "Order / part / station",
               )}
               value={search}
               onChange={(e) => find(e.target.value)}
@@ -337,7 +345,8 @@ export default function Factory({ role, t, call, run }: Props) {
             <label>
               {t("交期起日", "Due from")}
               <input
-                type="date"
+                type={t("date", "text")}
+                placeholder={t("", "YYYY-MM-DD")}
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
               />
@@ -345,13 +354,14 @@ export default function Factory({ role, t, call, run }: Props) {
             <label>
               {t("交期迄日", "Due through")}
               <input
-                type="date"
+                type={t("date", "text")}
+                placeholder={t("", "YYYY-MM-DD")}
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
               />
             </label>
             <button onClick={() => void loadPage(1)}>
-              {t("查詢全部頁面", "Search all pages")}
+              {t("查詢全部頁面", "Search")}
             </button>
           </div>
           {!matches.length && (
@@ -420,13 +430,19 @@ export default function Factory({ role, t, call, run }: Props) {
           onSubmit={(e) => {
             const fields = form(e);
             void run(async () => {
+              const input = fields.due_at.replace(" ", "T");
+              const due = new Date(input);
+              if (
+                t("zh", "en") === "en" &&
+                (Number.isNaN(due.getTime()) || local(due.toISOString()) !== input)
+              ) throw new Error("422");
               const saved = await call<Order>(
                 editor ? "orders/" + editor.id : "orders",
                 editor ? "PUT" : "POST",
                 {
                   ...fields,
                   quantity: Number(fields.quantity),
-                  due_at: new Date(fields.due_at).toISOString(),
+                  due_at: due.toISOString(),
                   ...(editor ? { version: editor.version } : {}),
                 },
               );
@@ -476,7 +492,9 @@ export default function Factory({ role, t, call, run }: Props) {
               {t("交期（本機時間）", "Due (local time)")}
               <input
                 required
-                type="datetime-local"
+                type={t("datetime-local", "text")}
+                placeholder={t("", "YYYY-MM-DD HH:mm")}
+                pattern={t("", "[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}")}
                 name="due_at"
                 defaultValue={editor ? local(editor.due_at) : ""}
               />
@@ -629,7 +647,7 @@ export default function Factory({ role, t, call, run }: Props) {
           {detail.events.map((e) => (
             <div className="entry" key={e.seq}>
               <b>
-                {e.seq} · {labels[e.action]}
+                {e.seq} · {historyLabels[e.action] ?? labels[e.action]}
               </b>{" "}
               {e.actor} · {labels[e.status]} {e.assignee && " · " + e.assignee}{" "}
               {e.reason && <div className="reason">{e.reason}</div>}

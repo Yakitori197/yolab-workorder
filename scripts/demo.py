@@ -25,13 +25,16 @@ DB = "yolab_workorder_demo"
 URL = "http://127.0.0.1:5173"
 
 
-def private_directory(showcase):
+def private_directory(showcase, lang):
     identity = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"])
     match = re.search(rb"S-1-[0-9-]+", identity)
     if not match:
         raise SystemExit("Cannot identify the current Windows user")
     sid = match[0].decode("ascii")
-    state = verify.tools / (("demo-showcase-" if showcase else "demo-") + sid)
+    prefix = "demo-showcase-" if showcase else "demo-"
+    if lang == "en":
+        prefix += "en-"
+    state = verify.tools / (prefix + sid)
     if state.resolve().is_relative_to(ROOT.resolve()):
         raise SystemExit("Demo state must be outside the checkout")
     state.mkdir(parents=True, exist_ok=True)
@@ -146,7 +149,7 @@ def cluster(state, env, password):
         verify.run(*ctl, "-m", "fast", "stop", settings=env)
 
 
-def prepare_database(env, passwords, py, state):
+def prepare_database(env, passwords, py, state, lang):
     admin = passwords["postgres"]
     for role in ("wo_owner", "wo_app"):
         if not sql(env, admin, f"SELECT 1 FROM pg_roles WHERE rolname='{role}'"):
@@ -189,6 +192,8 @@ def prepare_database(env, passwords, py, state):
         "seed-demo",
         "--directory",
         state,
+        "--lang",
+        lang,
         settings=owner_env,
     )
     return {**env, "DATABASE_URL": dsn("wo_app")}
@@ -204,7 +209,7 @@ def stop_tree(process):
     process.wait(timeout=15)
 
 
-def serve(py, env, app_env, state):
+def serve(py, env, app_env, state, lang):
     commands = [
         ([py, "-m", "yolab_workorder.server"], verify.backend, app_env),
         ([py, "-m", "yolab_workorder.worker"], verify.backend, app_env),
@@ -244,8 +249,9 @@ def serve(py, env, app_env, state):
                 time.sleep(0.25)
             else:
                 raise RuntimeError("Demo readiness timed out: " + endpoint)
+        address = URL + "/?lang=en" if lang == "en" else URL
         print(
-            f"\nDemo ready: {URL}\nCompanies: demo / demo-b\nAccounts: {state / 'demo-credentials.txt'}\nPress Enter to stop.",
+            f"\nDemo ready: {address}\nCompanies: demo / demo-b\nAccounts: {state / 'demo-credentials.txt'}\nPress Enter to stop.",
             flush=True,
         )
         stop = threading.Event()
@@ -271,7 +277,10 @@ def main():
     parser.add_argument(
         "--showcase", action="store_true", help="Use a separate showcase data directory"
     )
-    state = private_directory(parser.parse_args().showcase)
+    parser.add_argument("--lang", choices=("zh", "en"), default="zh")
+    args = parser.parse_args()
+    lang = args.lang
+    state = private_directory(args.showcase, lang)
     with (state / "launcher.lock").open("a+b") as lock:
         lock.seek(0)
         try:
@@ -293,8 +302,8 @@ def main():
         verify.run(verify.node / "npm.cmd", "ci", cwd=ROOT / "frontend", settings=env)
         passwords = credentials(state)
         with cluster(state, env, passwords["postgres"]):
-            app_env = prepare_database(env, passwords, py, state)
-            serve(py, env, app_env, state)
+            app_env = prepare_database(env, passwords, py, state, lang)
+            serve(py, env, app_env, state, lang)
 
 
 if __name__ == "__main__":

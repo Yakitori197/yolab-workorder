@@ -4,6 +4,8 @@
 
 工單交給誰、哪一站判了 NG、退回重工後能否準時交貨？這套給中小工廠的工作台把 Excel／CSV 匯入、工單派工、手機人工品檢與 AOI 上傳串在同一張工單上。主管可從良率與準時率報表點回工單，查看每輪檢測與處理歷程。
 
+[English version → README.en.md](README.en.md)
+
 | 工單列表 · 查看站別、進度與良率 | 現場品檢 · 手機填寫結果與瑕疵 |
 | --- | --- |
 | [![工單列表](docs/screenshots/m4-orders.png)](docs/screenshots/m4-orders.png) | [<img src="docs/screenshots/m4-inspection.png" alt="手機品檢與工單歷程" width="185">](docs/screenshots/m4-inspection.png) |
@@ -41,9 +43,7 @@ python scripts/demo.py
 
 ## English
 
-**YoLab Work Orders & Quality Inspection** connects spreadsheet imports, dispatch, mobile inspections and simulated AOI readings. Follow an order through rework, review yield and on-time delivery, and open the underlying inspection history. Fields, approval steps, report definitions, spreadsheet layouts and device integrations can be tailored to each factory.
-
-On a Windows machine with the prerequisites above, clone to drive D and run `python scripts/demo.py` from the checkout root. Open the printed local URL and read the **Accounts** file outside the checkout. Select company `demo`, use its `admin` account and switch the interface to English. Press **Enter** in the launcher to stop. The next launch retains both companies and their data.
+[English demo, screenshots and setup instructions](README.en.md)
 
 ## 技術與授權
 

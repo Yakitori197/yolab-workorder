@@ -94,12 +94,31 @@ def safe(value):
     return "'" + value if isinstance(value, str) and formula_prefix(value) else value
 
 
-def export(records):
+EN_HEADERS = {
+    "zone": "Time zone",
+    "as_of": "Snapshot time",
+    "yield_pct": "Yield (%)",
+    "on_time": "Orders on time",
+    "eligible": "Eligible orders",
+    "on_time_pct": "On-time delivery (%)",
+    "defect_pct": "Defect rate (%)",
+    "ng": "NG",
+    "order_id": "Order ID",
+    "order_no": "Order number",
+}
+
+
+def export(records, lang="zh"):
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     if records:
         fields = list(records[0])
-        writer.writerow(fields)
+        if lang == "en":
+            writer.writerow(
+                EN_HEADERS.get(k, k.replace("_", " ").capitalize()) for k in fields
+            )
+        else:
+            writer.writerow(fields)
         for row in records:
             writer.writerow(safe(row[k]) for k in fields)
     return stream.getvalue().encode("utf-8-sig")

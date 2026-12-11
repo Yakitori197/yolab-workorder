@@ -75,7 +75,7 @@ try {
     due,
   );
   await page.locator("dd").filter({ hasText: formatted }).waitFor();
-  await hit("繁中");
+  await hit("Chinese");
   await page.setViewportSize(desktop);
   await hit("品質報表");
   const begin = new Date(data.today + "T12:00:00Z");

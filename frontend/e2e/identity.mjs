@@ -1,3 +1,4 @@
+import { english } from "./english.mjs";
 import { factory } from "./factory.mjs";
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
@@ -138,6 +139,11 @@ try {
   console.log(
     "Chrome login / forced password / admin creation / 360 768 1280 / logout OK",
   );
+  const [company, password] = execFileSync("python", ["tests/browser_seed.py"], {
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim().split(" ");
+  await english(browser, company, password, screenshots, true);
 } finally {
   await browser?.close();
   worker.kill();

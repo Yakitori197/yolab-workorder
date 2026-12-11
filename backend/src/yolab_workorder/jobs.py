@@ -122,12 +122,13 @@ def register(app, authorized):
         request: Request,
         jid: UUID,
         section: Literal["summary", "trend", "products", "stations", "details"],
+        lang: Literal["zh", "en"] = "zh",
     ):
         with authorized(request, business=True) as (c, u):
             job = owned(c, u, jid)
             require(job["kind"] == "report" and job["state"] == "ready")
             return Response(
-                export(job["result"][section]),
+                export(job["result"][section], lang),
                 media_type="text/csv",
                 headers={
                     "Content-Disposition": f'attachment; filename="{section}.csv"'

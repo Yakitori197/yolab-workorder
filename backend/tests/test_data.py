@@ -7,7 +7,7 @@ from sqlalchemy import text
 from test_factory import action, create, get, person, prepare, sample, send, shop
 from test_identity import base, browser, clean, cli, login, owner
 
-from yolab_workorder import api, imports, reports, worker
+from yolab_workorder import api, demo, imports, reports, worker
 from yolab_workorder.identity import scope
 
 __all__ = ["clean", "shop"]
@@ -126,6 +126,9 @@ def test_report(shop):
     assert ready(b, period(b, product_id=str(uuid4())))["details"] == []
     url = base + path + "/csv/details"
     assert "cancelled" in b.get(url).text
+    english = b.get(url + "?lang=en").content.decode("utf-8-sig").splitlines()
+    assert "Order number" in english[0] and "Defect code" in english[0]
+    assert english[1:] == b.get(url).content.decode("utf-8-sig").splitlines()[1:]
     assert person("lead").get(url).status_code == 404
     assert person("jim").get(url).status_code == 403
 
@@ -462,3 +465,59 @@ def test_row_limit(fmt):
     assert imports.parse(document(10001), fmt, "products")[1] == [
         imports.issue(10002, "", "LIMIT")
     ]
+
+
+def test_english_showcase(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with owner.begin() as c:
+        c.execute(text("insert into demo_marker values(true)"))
+    args = ["seed-demo", "--directory", str(tmp_path), "--lang", "en"]
+    cli.main(args)
+    path = tmp_path / "demo-credentials.txt"
+    credentials = path.read_bytes()
+    cli.main(args)
+    assert path.read_bytes() == credentials
+    admins = set()
+    for line in credentials.decode().splitlines():
+        slug, user, password = line.split()
+        if user != "admin":
+            continue
+        admins.add(slug)
+        client = browser()
+        assert login(client, slug, user, password).is_success
+        data = get(client, "/factory")
+        assert len(data["orders"]) == 6
+        for kind in ("products", "stations", "customers"):
+            assert all(item["name"].startswith("Demo ") for item in data[kind])
+        orders = {o["order_no"]: o for o in data["orders"]}
+        assert orders["WO-002"]["status"] == "cancelled"
+        returned = orders["WO-004"]
+        assert returned["status"] == "returned"
+        detail = get(client, "/orders/" + returned["id"])
+        assert len(detail["inspections"]) == 3
+        aoi = [i for i in detail["inspections"] if i["source"] == "aoi"]
+        assert len(aoi) == 1 and aoi[0]["result"] == "NG"
+        assert detail["events"][-1]["reason"] == "Polish surface scratch"
+    assert admins == {"demo", "demo-b"}
+    with pytest.raises(RuntimeError, match="credentials unavailable"):
+        cli.main(["seed-demo", "--directory", str(tmp_path / "other"), "--lang", "en"])
+
+
+def test_english_seed_rolls_back_on_replay_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with owner.begin() as c:
+        c.execute(text("insert into demo_marker values(true)"))
+    original = demo.record
+
+    def inconsistent_receipt(*args, **kwargs):
+        result = original(*args, **kwargs)
+        return {"id": uuid4()} if "kid" in kwargs else result
+
+    monkeypatch.setattr(demo, "record", inconsistent_receipt)
+    with pytest.raises(RuntimeError, match="AOI replay"):
+        cli.main(["seed-demo", "--directory", str(tmp_path), "--lang", "en"])
+    assert not (tmp_path / "demo-credentials.txt").exists()
+    with owner.connect() as c:
+        assert not c.scalar(
+            text("select exists(select from tenants where slug='demo')")
+        )

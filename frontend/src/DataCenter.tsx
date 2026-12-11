@@ -63,6 +63,8 @@ export default function DataCenter({
   inspect,
 }: Center) {
   const [job, set] = useState<Job>();
+  const english = t("zh", "en") === "en";
+  const [filename, setFilename] = useState("");
   const [kind, choose] = useState("products");
   const busy = job?.state === "queued" || job?.state === "running";
   const refresh = () =>
@@ -110,7 +112,7 @@ export default function DataCenter({
   const pct = (n: number | null) =>
     n === null ? t("無資料", "No data") : n.toFixed(2) + "%";
   const csv = (name: string) => (
-    <a href={"/api/v1/jobs/" + job!.id + "/csv/" + name} download>
+    <a href={"/api/v1/jobs/" + job!.id + "/csv/" + name + t("", "?lang=en")} download>
       {t("下載", "Download")} CSV
     </a>
   );
@@ -134,6 +136,10 @@ export default function DataCenter({
     ),
     LIMIT: t("最多 1 萬列、50 欄", "Maximum 10,000 rows and 50 columns"),
     WIDTH: t("請核對欄位數量", "Match the header width"),
+    INVALID_CELL: t(
+      "檢查必填、代碼、正整數與日期格式",
+      "Enter a non-empty value without formula prefixes.",
+    ),
     EMPTY: t("請加入資料列", "Add data rows"),
   };
   return (
@@ -150,7 +156,9 @@ export default function DataCenter({
               {t("起日", "From")}
               <input
                 required
-                type="date"
+                type={t("date", "text")}
+                placeholder={t("", "YYYY-MM-DD")}
+                pattern={t("", "[0-9]{4}-[0-9]{2}-[0-9]{2}")}
                 name="start"
                 defaultValue={data.today.slice(0, 8) + "01"}
               />
@@ -159,7 +167,9 @@ export default function DataCenter({
               {t("迄日", "Through")}
               <input
                 required
-                type="date"
+                type={t("date", "text")}
+                placeholder={t("", "YYYY-MM-DD")}
+                pattern={t("", "[0-9]{4}-[0-9]{2}-[0-9]{2}")}
                 name="end"
                 defaultValue={data.today}
               />
@@ -192,7 +202,18 @@ export default function DataCenter({
             </label>
             <label>
               {t("檔案", "File")} · CSV / XLSX · 5 MiB
-              <input required name="file" type="file" accept=".csv,.xlsx" />
+              <input
+                required
+                name="file"
+                type="file"
+                accept=".csv,.xlsx"
+                onChange={(event) => setFilename(event.target.files?.[0]?.name ?? "")}
+              />
+              {english && (
+                <span className="file-name">
+                  <b>Choose file</b> {filename || "No file selected"}
+                </span>
+              )}
             </label>
           </>
         )}
@@ -213,7 +234,7 @@ export default function DataCenter({
           <small>
             {t(
               "CSV 使用 UTF-8。代碼請存為文字，交期需含時區。僅新增，確認後才寫入。",
-              "UTF-8 CSV. Use text codes and zoned dates. Inserts only after confirmation.",
+              "Use UTF-8 for CSV files. Keep codes as text and include a time zone in due dates. Confirm to add new records.",
             )}
           </small>
           {kind === "orders" && <small>2027-01-08T17:00:00+08:00</small>}
