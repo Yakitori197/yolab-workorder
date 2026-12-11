@@ -1,3 +1,4 @@
+import csv
 import io
 import zipfile
 from uuid import uuid4
@@ -87,6 +88,21 @@ def test_recheck(shop):
     path = upload(b, b"x" * 5242880)
     assert ready(b, path)["issues"]
     assert not worker.tick(api.engine)
+
+
+@pytest.mark.parametrize(
+    ("suffix", "names"), [("", ("start", "end")), ("?lang=en", ("Start", "End"))]
+)
+def test_summary_csv_dates(shop, suffix, names):
+    client, _, _ = shop
+    dates = ("2026-10-01", "2026-10-31")
+    path = period(client, *dates)
+    ready(client, path)
+    response = client.get(base + path + "/csv/summary" + suffix)
+    header, values = csv.reader(io.StringIO(response.content.decode("utf-8-sig")))
+    index = header.index(names[0])
+    assert header[index : index + 2] == list(names)
+    assert values[index : index + 2] == list(dates)
 
 
 def test_report(shop):

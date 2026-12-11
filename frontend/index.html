@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/png" href="/yolab-logo.png" />
     <title>YoLab 工單與品檢</title>
+    <script>
+      (() => {
+        const lang = new URLSearchParams(location.search).get("lang");
+        try {
+          if (lang === "en" || (lang !== "zh" && localStorage.getItem("lang") === "en"))
+            document.title = "YoLab Work orders & quality";
+        } catch {
+          // Keep the default title when storage is unavailable.
+        }
+      })();
+    </script>
   </head>
   <body style="margin: 0">
     <div id="root"></div>

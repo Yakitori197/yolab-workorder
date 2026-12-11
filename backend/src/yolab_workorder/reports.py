@@ -113,6 +113,10 @@ def export(records, lang="zh"):
     writer = csv.writer(stream)
     if records:
         fields = list(records[0])
+        # PostgreSQL JSONB does not preserve the summary's original key order.
+        if "start" in fields and "end" in fields:
+            fields.remove("start")
+            fields.insert(fields.index("end"), "start")
         if lang == "en":
             writer.writerow(
                 EN_HEADERS.get(k, k.replace("_", " ").capitalize()) for k in fields

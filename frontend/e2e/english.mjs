@@ -49,6 +49,14 @@ export async function english(browser, company, password, screenshots, submitIns
     console.log("English / no CJK:", name);
   };
 
+  // Check the title while React is still waiting for its entry module.
+  const initialTitles = [];
+  const beforeRender = async (route) => {
+    await page.locator("#root").waitFor({ state: "attached" });
+    initialTitles.push(await page.title());
+    await route.continue();
+  };
+  await page.route("**/src/main.tsx", beforeRender);
   await page.goto(root + "?lang=en");
   await heading("Sign in");
   await check("login");
@@ -57,6 +65,8 @@ export async function english(browser, company, password, screenshots, submitIns
     "This field is required.");
   await page.goto(root);
   await heading("Sign in");
+  await page.unroute("**/src/main.tsx", beforeRender);
+  assert.deepEqual(initialTitles, Array(2).fill("YoLab Work orders & quality"));
   await page.getByLabel("Company code").fill(company);
   await page.getByLabel("Login", { exact: true }).fill("admin");
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -125,7 +135,7 @@ export async function english(browser, company, password, screenshots, submitIns
   await hit("Import");
   await page.locator('input[type="file"]').setInputFiles(sample);
   await hit("Validate file");
-  await page.getByText(/#4 code .*DUPLICATE/).waitFor();
+  await page.getByText(/#4 code · Duplicate code/).waitFor();
   assert.equal(await page.locator(".reason").count(), 1);
   await check("import", true);
 

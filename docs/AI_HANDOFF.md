@@ -539,3 +539,11 @@ node frontend/e2e/showcase.mjs
 ### 已知限制
 
 本機 Windows 展示使用合成資料和模擬 AOI，未連接真機或執行遠端 CI。切換語言不翻譯使用者輸入與既有資料。展示資料會保留，日期以首次建立日為準。首次啟動期間曾出現一次 Windows 連線重設訊息（WinError 10054），隨後正常就緒，實拍與操作均通過。
+
+## m5-review-1 · 2026-12-11
+
+- 在 HTML 頁首同步套用英文標題。網址指定的語言優先，其次讀取 localStorage，預設中文。Playwright 在 React 入口載入前，分別檢查 `?lang=en` 與移除查詢參數後靠儲存偏好進入的標題。
+- 報表從 PostgreSQL JSONB 讀回時不保證鍵的順序。匯出 summary CSV 時將起日排在迄日前，兩個 API 測試分別核對預設與英文欄名及同列日期。
+- 英文匯入預覽將十種問題代碼轉成易讀文字，未知代碼顯示 Import error。Vitest 在同一份預覽切換語言，確認中文仍顯示原始代碼。沿用 M5 英文 Demo 和 Chrome 實拍流程，僅更新 `docs/screenshots/en-import.png`，第 4 列顯示 Duplicate code。未變更中文展示資料或資料庫結構。
+- 依「本機環境與啟停」啟動 PostgreSQL 17，pg_isready 確認 127.0.0.1:5432 可連線。`python scripts/verify.py --reset-test-db` 退出 0，pytest 70 項通過（行 98.54%、分支 94.17%，既有 Starlette/httpx 棄用警告 1 則），Vitest 27 項通過（行 100%、分支 98.44%）。遷移仍為 003，套件稽核、wheel 啟動、靜態檢查與建置通過。
+- `python scripts/verify.py --browser` 退出 0，既有中文流程、兩次首次渲染前的標題檢查、英文 20 個畫面與狀態、五份 CSV 及新版匯入提示均通過。Demo 與驗證叢集已正常停機。

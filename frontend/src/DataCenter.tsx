@@ -50,6 +50,18 @@ type Batch = {
   issues: { row: number; column: string; code: string }[];
 };
 type Job = { id: string; state: string; result?: Report | Batch };
+const issueLabels: Record<string, string> = {
+  CSV_INVALID_ENCODING: "Invalid CSV encoding",
+  HEADERS: "Incorrect column headers",
+  REFERENCE: "Unknown or inactive code",
+  DUPLICATE: "Duplicate code",
+  INVALID_FILE: "Invalid file",
+  LIMIT: "File exceeds row or column limit",
+  WIDTH: "Incorrect column count",
+  INVALID_CELL: "Invalid cell",
+  EMPTY: "No data rows",
+  INVALID: "Invalid value",
+};
 const categories = ["products", "stations", "customers", "orders"];
 const sections = ["trend", "stations", "products"] as const;
 
@@ -258,7 +270,7 @@ export default function DataCenter({
             </h2>
             {batch.issues.map((x, i) => (
               <p className="reason" key={i}>
-                #{x.row} {x.column} · {x.code} —{" "}
+                #{x.row} {x.column} · {t(x.code, issueLabels[x.code] ?? "Import error")} —{" "}
                 {tips[x.code] ??
                   t(
                     "檢查必填、代碼、正整數與日期格式",

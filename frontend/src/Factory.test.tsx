@@ -378,10 +378,36 @@ it("requests server pages with date, station and status filters", async () => {
   await click("上一頁");
 });
 
+it("keeps import codes in Chinese and translates the same preview in English", async () => {
+  const issues = [
+    { row: 4, column: "code", code: "DUPLICATE" },
+    { row: 5, column: "name", code: "UNKNOWN_ISSUE" },
+  ];
+  await start([db, dated, { ...readyJob, result: { issues } }]);
+  await click("匯入中心");
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  fireEvent.submit(input.form!);
+  await idle();
+  expect(screen.getByText(/#4 code · DUPLICATE — 請移除重號或改用新代碼/)).toBeTruthy();
+  await click("English");
+  expect(screen.getByText(/#4 code · Duplicate code/)).toBeTruthy();
+  expect(screen.getByText(/#5 name · Import error/)).toBeTruthy();
+  expect(screen.queryByText(/DUPLICATE|UNKNOWN_ISSUE/)).toBeNull();
+});
+
 it("shows English import validation, file selection and job errors", async () => {
   const fetch = await start([
     db, dated,
-    { ...readyJob, result: { issues: [{ row: 4, column: "code", code: "INVALID" }] } },
+    {
+      ...readyJob,
+      result: {
+        issues: [
+          { row: 3, column: "code", code: "INVALID" },
+          { row: 4, column: "code", code: "DUPLICATE" },
+          { row: 5, column: "name", code: "INVALID_CELL" },
+        ],
+      },
+    },
     { id: "failed", state: "failed" },
   ]);
   await click("English");
@@ -396,7 +422,10 @@ it("shows English import validation, file selection and job errors", async () =>
   fireEvent.submit(input.form!);
   await idle();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining("fmt=xlsx"), expect.anything());
-  expect(screen.getByText(/Check required fields/)).toBeTruthy();
+  expect(screen.getByText(/Invalid value.*Check required fields/)).toBeTruthy();
+  expect(screen.getByText(/#4 code · Duplicate code/)).toBeTruthy();
+  expect(screen.getByText(/Invalid cell.*Enter a non-empty value/)).toBeTruthy();
+  expect(screen.queryByText(/INVALID|DUPLICATE/)).toBeNull();
   fireEvent.submit(input.form!);
   await idle();
   expect(screen.getByText(/Processing failed/)).toBeTruthy();
