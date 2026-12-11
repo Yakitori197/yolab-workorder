@@ -61,4 +61,6 @@ Press Enter in the launcher to stop. The English showcase keeps its database and
 
 FastAPI, SQLAlchemy, Alembic and PostgreSQL power the API and background jobs. The interface uses React, TypeScript and Vite. Tests use pytest, Vitest and Playwright with Chrome. The English browser test checks visible text for Chinese, Japanese and Korean characters and follows a defect from the report to its order.
 
+[View the GitHub Actions run for the English demo](https://github.com/Yakitori197/yolab-workorder/actions/runs/48726783474). Backend tests passed on Ubuntu. Frontend tests and builds passed on Windows and Ubuntu.
+
 Source code is available under the [MIT license](LICENSE).

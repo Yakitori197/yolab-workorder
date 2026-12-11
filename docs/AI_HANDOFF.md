@@ -547,3 +547,4 @@ node frontend/e2e/showcase.mjs
 - 英文匯入預覽將十種問題代碼轉成易讀文字，未知代碼顯示 Import error。Vitest 在同一份預覽切換語言，確認中文仍顯示原始代碼。沿用 M5 英文 Demo 和 Chrome 實拍流程，僅更新 `docs/screenshots/en-import.png`，第 4 列顯示 Duplicate code。未變更中文展示資料或資料庫結構。
 - 依「本機環境與啟停」啟動 PostgreSQL 17，pg_isready 確認 127.0.0.1:5432 可連線。`python scripts/verify.py --reset-test-db` 退出 0，pytest 70 項通過（行 98.54%、分支 94.17%，既有 Starlette/httpx 棄用警告 1 則），Vitest 27 項通過（行 100%、分支 98.44%）。遷移仍為 003，套件稽核、wheel 啟動、靜態檢查與建置通過。
 - `python scripts/verify.py --browser` 退出 0，既有中文流程、兩次首次渲染前的標題檢查、英文 20 個畫面與狀態、五份 CSV 及新版匯入提示均通過。Demo 與驗證叢集已正常停機。
+- GitHub Actions 首輪推送的 [main（ab278c6）](https://github.com/Yakitori197/yolab-workorder/actions/runs/48726783474)、[m5-review-1](https://github.com/Yakitori197/yolab-workorder/actions/runs/48726783346) 與 [m5-english](https://github.com/Yakitori197/yolab-workorder/actions/runs/48726783310) 均通過 Ubuntu 後端及 Windows、Ubuntu 兩項 portable 工作，共 9 項。上述 Chrome 流程另於本機驗證。
